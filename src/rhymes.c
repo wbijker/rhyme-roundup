@@ -4,7 +4,6 @@
 #include "game.h"
 #include <math.h>
 #include <stdlib.h>
-#include <string.h>
 
 /* in the same order as the characters (npc i, item i). Lines are separated by \n, verses by a blank line. */
 const char *RHYMES[NUM_QUESTS] = {
@@ -130,15 +129,8 @@ const char *RHYMES[NUM_QUESTS] = {
     "Was in his mother's pail.",
 };
 
-/* The tunes, written out note by note.
-
-     T100       tempo: quarter notes per minute (put it first)
-     C4q        a note: letter A-G, then # or b if sharp or flat, then the octave (C4 is middle C),
-                then how long: w whole, h half, q quarter, e eighth, s sixteenth; a '.' after it adds half
-     C5h+e      lengths joined by + are added together (a half tied to an eighth)
-     rq         a rest, as long as a quarter
-     /          starts a second voice (the bass) from the beginning again, played more softly
-     |          a bar line, only there to make the tune easier to read
+/* The tunes, written out note by note in the notes of note.h: T(120) for the tempo, then notes such
+   as D4q and rests such as rq, BASS where the second voice starts, and END to finish.
 
    NULL means the character has no tune yet; the rhyme then shows without music.
 
@@ -150,156 +142,176 @@ const char *RHYMES[NUM_QUESTS] = {
      Rhymes and Nursery Songs" (1870; nationalnurseryr00elli) and L. E. Orth, "Sixty Songs from
      Mother Goose" (1906; sixtysongsfrommo00orth), whose tunes are Orth's own;
    - three rhymes have no old tune to be found, and their tunes were written for this game. */
-const char *TUNES[NUM_QUESTS] = {
+const Note *TUNES[NUM_QUESTS] = {
     /* Old King Cole: Little Songs of Long Ago, 4/4 */
-    "T120 D4q D4q Bb4q Bb4e A4e A4e G4e F#4e G4e D4q F#4e F#4e G4e G4e A4q Bb4q C5q D5h. Bb4e C5e "
-    "D5q Eb5e D5e C5q D5e C5e Bb4q C5e Bb4e A4q Bb4e C5e D5q G4e G4e Bb4e A4e G4e F#4e G4h. rq "
-    "G4e F#4e G4e A4e Bb4q A4e Bb4e C5e Bb4e A4e G4e F#4q. D4e G4e F#4e G4e A4e Bb4e Bb4e C5q "
-    "D5h. Bb4e C5e D5q Eb5e D5e C5q D5e C5e Bb4q C5e Bb4e A4q Bb4e C5e D5q G4q Bb4e A4e G4e F#4e "
-    "G4h. rq / G3h G3q rq C3h D3q rq Bb3q A3q G3q F3q Bb2q F3q Bb3q rq G3q D3q F#3q D3q G3q D3q "
-    "A3q rq Bb2h rq D3q G3q D3q G3q rq G3q G3q G3q rq Eb3q Eb3q Eb3q rq G3q G3q G3q F3q Bb2q F3q "
-    "Bb3q rq G3q D3q F#3q D3q G3q D3q A3q rq Bb2h rq D3q G3h. rq",
+    (const Note[]){
+        T(120), D4q, D4q, Bb4q, Bb4e, A4e, A4e, G4e, Fs4e, G4e, D4q, Fs4e, Fs4e, G4e, G4e, A4q,
+        Bb4q, C5q, D5hd, Bb4e, C5e, D5q, Eb5e, D5e, C5q, D5e, C5e, Bb4q, C5e, Bb4e, A4q, Bb4e, C5e,
+        D5q, G4e, G4e, Bb4e, A4e, G4e, Fs4e, G4hd, rq, G4e, Fs4e, G4e, A4e, Bb4q, A4e, Bb4e, C5e,
+        Bb4e, A4e, G4e, Fs4qd, D4e, G4e, Fs4e, G4e, A4e, Bb4e, Bb4e, C5q, D5hd, Bb4e, C5e, D5q,
+        Eb5e, D5e, C5q, D5e, C5e, Bb4q, C5e, Bb4e, A4q, Bb4e, C5e, D5q, G4q, Bb4e, A4e, G4e, Fs4e,
+        G4hd, rq, BASS, G3h, G3q, rq, C3h, D3q, rq, Bb3q, A3q, G3q, F3q, Bb2q, F3q, Bb3q, rq, G3q,
+        D3q, Fs3q, D3q, G3q, D3q, A3q, rq, Bb2h, rq, D3q, G3q, D3q, G3q, rq, G3q, G3q, G3q, rq,
+        Eb3q, Eb3q, Eb3q, rq, G3q, G3q, G3q, F3q, Bb2q, F3q, Bb3q, rq, G3q, D3q, Fs3q, D3q, G3q,
+        D3q, A3q, rq, Bb2h, rq, D3q, G3hd, rq, END
+    },
     /* Queen of Hearts: Sixty Songs from Mother Goose, melody only, 6/8 */
-    "T110 E4e D5q E4e C5q E4e Bb4q D4e A4q C4e G4q C4e F4q D5e C5h re C5e E5q G4e Bb4q D5e C5q "
-    "A4e F4q A4e G4q F4e E4q F4e G4h re C5e D5q G4e Bb4q D5e C5q A4e F4q E4e D4q E4e F4q G4e A4h "
-    "re A4e E5q G4e Bb4q D5e C5q A4e F4q D4e C4q A4e C4q G4e F4h re re",
+    (const Note[]){
+        T(110), E4e, D5q, E4e, C5q, E4e, Bb4q, D4e, A4q, C4e, G4q, C4e, F4q, D5e, C5h, re, C5e, E5q,
+        G4e, Bb4q, D5e, C5q, A4e, F4q, A4e, G4q, F4e, E4q, F4e, G4h, re, C5e, D5q, G4e, Bb4q, D5e,
+        C5q, A4e, F4q, E4e, D4q, E4e, F4q, G4e, A4h, re, A4e, E5q, G4e, Bb4q, D5e, C5q, A4e, F4q,
+        D4e, C4q, A4e, C4q, G4e, F4h, re, re, END
+    },
     /* Humpty Dumpty: Our Old Nursery Rhymes, 6/8 */
-    "T120 E4q G4e F4q A4e G4e A4e B4e C5q re E4q G4e F4q A4e G4e E4e C4e D4q re E4e E4e G4e F4e "
-    "F4e A4e G4e A4e B4e C5q C5s C5s E5e D5e C5e G4e C5e C5e D5e C5e B4e C5q. / C3q re D3q re E3q "
-    "D3e C3q re C3q re D3q re E3q F#3e G3q re C3q re D3q re E3q D3e C3q re C4q. E3q. F3q G3e C3q.",
+    (const Note[]){
+        T(120), E4q, G4e, F4q, A4e, G4e, A4e, B4e, C5q, re, E4q, G4e, F4q, A4e, G4e, E4e, C4e, D4q,
+        re, E4e, E4e, G4e, F4e, F4e, A4e, G4e, A4e, B4e, C5q, C5s, C5s, E5e, D5e, C5e, G4e, C5e,
+        C5e, D5e, C5e, B4e, C5qd, BASS, C3q, re, D3q, re, E3q, D3e, C3q, re, C3q, re, D3q, re, E3q,
+        Fs3e, G3q, re, C3q, re, D3q, re, E3q, D3e, C3q, re, C4qd, E3qd, F3q, G3e, C3qd, END
+    },
     /* Jack and Jill: Our Old Nursery Rhymes, 6/8 */
-    "T150 G4q G4e G4q G4e C5q C5e C5q C5e D5q D5e D5q D5e E5q. C5q re G4q G4e G4q G4e A4q A4e A4q "
-    "A4e G4q F4e E4q D4e C4q. C4q re / C4q C4e C4q C4e A3q A3e A3q A3e G3q G3e G3q G3e C3h+e re "
-    "C4q C4e C4q C4e F3q F3e F3q F3e G3q. G2q F3e C3q. C3q re",
+    (const Note[]){
+        T(150), G4q, G4e, G4q, G4e, C5q, C5e, C5q, C5e, D5q, D5e, D5q, D5e, E5qd, C5q, re, G4q, G4e,
+        G4q, G4e, A4q, A4e, A4q, A4e, G4q, F4e, E4q, D4e, C4qd, C4q, re, BASS, C4q, C4e, C4q, C4e,
+        A3q, A3e, A3q, A3e, G3q, G3e, G3q, G3e, TIED(C3h, C3e), re, C4q, C4e, C4q, C4e, F3q, F3e,
+        F3q, F3e, G3qd, G2q, F3e, C3qd, C3q, re, END
+    },
     /* Old Woman of the Shoe: a new tune, written for the game (no old one found), 6/8 */
-    "T140 G4q G4e B4q B4e A4q A4e F#4q D4e G4q G4e B4q D5e C5q. A4q. B4q B4e C5q A4e G4q G4e F#4q "
-    "D4e E4q F#4e G4q A4e G4h.",
+    (const Note[]){
+        T(140), G4q, G4e, B4q, B4e, A4q, A4e, Fs4q, D4e, G4q, G4e, B4q, D5e, C5qd, A4qd, B4q, B4e,
+        C5q, A4e, G4q, G4e, Fs4q, D4e, E4q, Fs4e, G4q, A4e, G4hd, END
+    },
     /* Peter: a new tune, written for the game (no old one found), 2/4 */
-    "T112 G4e E4e G4e E4e A4e G4e E4q F4e D4e F4e D4e G4e F4e E4q E4e G4e C5e C5e B4e A4e G4q A4e "
-    "F4e G4e E4e D4e D4e C4q",
+    (const Note[]){
+        T(112), G4e, E4e, G4e, E4e, A4e, G4e, E4q, F4e, D4e, F4e, D4e, G4e, F4e, E4q, E4e, G4e, C5e,
+        C5e, B4e, A4e, G4q, A4e, F4e, G4e, E4e, D4e, D4e, C4q, END
+    },
     /* Mary, Mary: Our Old Nursery Rhymes, 4/4 */
-    "T128 D5q D5q B4q B4q C5q B4e C5e A4q A4q B4q B4e B4e D5q B4q A4h. D4q E4q F#4q G4q D4q E4q "
-    "F#4q G4q C5q B4e B4e B4q A4q A4e A4e G4h. rq / B3q B3q G3q G3q A3h D3q D3q G3h B2q G2q D3h. "
-    "B2q C3h B2q B2q C3h B2q C3q D3h D3h G2h. rq",
+    (const Note[]){
+        T(128), D5q, D5q, B4q, B4q, C5q, B4e, C5e, A4q, A4q, B4q, B4e, B4e, D5q, B4q, A4hd, D4q,
+        E4q, Fs4q, G4q, D4q, E4q, Fs4q, G4q, C5q, B4e, B4e, B4q, A4q, A4e, A4e, G4hd, rq, BASS, B3q,
+        B3q, G3q, G3q, A3h, D3q, D3q, G3h, B2q, G2q, D3hd, B2q, C3h, B2q, B2q, C3h, B2q, C3q, D3h,
+        D3h, G2hd, rq, END
+    },
     /* Bo Peep: Our Old Nursery Rhymes, 6/8 */
-    "T138 F4e F4e F4e F4q F4e G4q G4e G4q G4e A4e Bb4e C5e C5e Bb4e A4e A4q. G4q re C5e A4e A4e "
-    "A4q A4e Bb4e G4e G4e G4q G4e A4e Bb4e A4e G4e F4e G4e F4q. F4q re / F3h+e re C3h+e re F3e "
-    "G3e A3e A3e G3e F3e C4q. C3q re F3e A3e C4e F3e A3e C4e E3e Bb3e C4e E3e Bb3e C4e F3e A3e "
-    "C4e C3e E3e Bb3e F3e A3e C4e F3q re",
+    (const Note[]){
+        T(138), F4e, F4e, F4e, F4q, F4e, G4q, G4e, G4q, G4e, A4e, Bb4e, C5e, C5e, Bb4e, A4e, A4qd,
+        G4q, re, C5e, A4e, A4e, A4q, A4e, Bb4e, G4e, G4e, G4q, G4e, A4e, Bb4e, A4e, G4e, F4e, G4e,
+        F4qd, F4q, re, BASS, TIED(F3h, F3e), re, TIED(C3h, C3e), re, F3e, G3e, A3e, A3e, G3e, F3e,
+        C4qd, C3q, re, F3e, A3e, C4e, F3e, A3e, C4e, E3e, Bb3e, C4e, E3e, Bb3e, C4e, F3e, A3e, C4e,
+        C3e, E3e, Bb3e, F3e, A3e, C4e, F3q, re, END
+    },
     /* Little Boy Blue: Our Old Nursery Rhymes, 6/8 */
-    "T138 D4e E4e F#4e F#4q A4e B4e A4e F#4e A4q A4e D4e E4e F#4e F#4e F#4e A4e B4e A4e F#4e A4q "
-    "re D5q D5e C#5e. C#5s B4e B4e B4e B4e A4q A4e D5e D5e D5e C#5q C#5e B4q B4e A4q. D4e E4e "
-    "F#4e F#4q A4e B4e A4e F#4e A4q A4e A4q A4e B4e. B4s B4e C#5e B4e C#5e D5q. / D3e G3e A3e A3q "
-    "re G3e F#3e D3e F#3q re D3e G3e A3e A3q re G3e F#3e D3e F#3q re B3q. A3q. G3q. D3q re B3q. "
-    "A3q. G3q. D3q. D3e G3e A3e A3q re G3e F#3e D3e F#3q re A3q. A3q. A3q A3e D3q.",
+    (const Note[]){
+        T(138), D4e, E4e, Fs4e, Fs4q, A4e, B4e, A4e, Fs4e, A4q, A4e, D4e, E4e, Fs4e, Fs4e, Fs4e,
+        A4e, B4e, A4e, Fs4e, A4q, re, D5q, D5e, Cs5ed, Cs5s, B4e, B4e, B4e, B4e, A4q, A4e, D5e, D5e,
+        D5e, Cs5q, Cs5e, B4q, B4e, A4qd, D4e, E4e, Fs4e, Fs4q, A4e, B4e, A4e, Fs4e, A4q, A4e, A4q,
+        A4e, B4ed, B4s, B4e, Cs5e, B4e, Cs5e, D5qd, BASS, D3e, G3e, A3e, A3q, re, G3e, Fs3e, D3e,
+        Fs3q, re, D3e, G3e, A3e, A3q, re, G3e, Fs3e, D3e, Fs3q, re, B3qd, A3qd, G3qd, D3q, re, B3qd,
+        A3qd, G3qd, D3qd, D3e, G3e, A3e, A3q, re, G3e, Fs3e, D3e, Fs3q, re, A3qd, A3qd, A3q, A3e,
+        D3qd, END
+    },
     /* Mother Hubbard: Sixty Songs from Mother Goose, the verse and its last bars, melody only, 4/4 */
-    "T120 A4q A4e C5e Bb4q. D5e C5q F5e. D5s C5e Bb4e A4e G4e F4q F4e A4e G4q. D5e G4h. re C5e "
-    "A4q A4e C5e Bb4q. D5e C5q F5e. E5s D5e C5e B4e A4e G4q G4e. A4s B4e C5e D5e E5e C5h rq re "
-    "A4e E5q D5e C5e Bb4q C5q F5h rh",
+    (const Note[]){
+        T(120), A4q, A4e, C5e, Bb4qd, D5e, C5q, F5ed, D5s, C5e, Bb4e, A4e, G4e, F4q, F4e, A4e, G4qd,
+        D5e, G4hd, re, C5e, A4q, A4e, C5e, Bb4qd, D5e, C5q, F5ed, E5s, D5e, C5e, B4e, A4e, G4q,
+        G4ed, A4s, B4e, C5e, D5e, E5e, C5h, rq, re, A4e, E5q, D5e, C5e, Bb4q, C5q, F5h, rh, END
+    },
     /* Miss Muffet: Our Old Nursery Rhymes, 6/8 */
-    "T144 D4e F#4e A4e A4e F#4e A4e B4e D5e B4e A4e F#4e re D4e F#4e A4e A4e F#4e A4e B4q. D5q re "
-    "D4e F#4e A4e A4e F#4e A4e B4e D5e B4e A4e F#4e D4e D4e F#4e A4e A4e F#4e A4e B4q. D5q re / "
-    "D2q re D3q. B2q. D3q re D2q re D3q. G2q. D3q re D2q re D3q. B2q. D3q re D2q re D3q. G2q. D3q "
-    "re",
+    (const Note[]){
+        T(144), D4e, Fs4e, A4e, A4e, Fs4e, A4e, B4e, D5e, B4e, A4e, Fs4e, re, D4e, Fs4e, A4e, A4e,
+        Fs4e, A4e, B4qd, D5q, re, D4e, Fs4e, A4e, A4e, Fs4e, A4e, B4e, D5e, B4e, A4e, Fs4e, D4e,
+        D4e, Fs4e, A4e, A4e, Fs4e, A4e, B4qd, D5q, re, BASS, D2q, re, D3qd, B2qd, D3q, re, D2q, re,
+        D3qd, G2qd, D3q, re, D2q, re, D3qd, B2qd, D3q, re, D2q, re, D3qd, G2qd, D3q, re, END
+    },
     /* Jack Horner: Our Old Nursery Rhymes, 6/8 */
-    "T112 Bb4e A4e Bb4e G4q G4e A4e G4e A4e F4q F4e Bb4e A4e Bb4e G4q G4e C5h+e A4e Bb4e A4e Bb4e "
-    "G4q G4e A4e G4e A4e F4q F4e G4e Bb4e A4e G4e F4e E4e F4h+e re / E3e Bb3e C4e E3e Bb3e C4e "
-    "F3e A3e C4e F3e A3e C4e E3e Bb3e C4e E3e Bb3e C4e F3e A3e C4e F3e A3e C4e E3e Bb3e C4e E3e "
-    "Bb3e C4e F3e A3e C4e A2e C3e F3e Bb2e D3e G3e C3e G3e Bb3e F3e A3e C4e F3q re",
+    (const Note[]){
+        T(112), Bb4e, A4e, Bb4e, G4q, G4e, A4e, G4e, A4e, F4q, F4e, Bb4e, A4e, Bb4e, G4q, G4e,
+        TIED(C5h, C5e), A4e, Bb4e, A4e, Bb4e, G4q, G4e, A4e, G4e, A4e, F4q, F4e, G4e, Bb4e, A4e,
+        G4e, F4e, E4e, TIED(F4h, F4e), re, BASS, E3e, Bb3e, C4e, E3e, Bb3e, C4e, F3e, A3e, C4e, F3e,
+        A3e, C4e, E3e, Bb3e, C4e, E3e, Bb3e, C4e, F3e, A3e, C4e, F3e, A3e, C4e, E3e, Bb3e, C4e, E3e,
+        Bb3e, C4e, F3e, A3e, C4e, A2e, C3e, F3e, Bb2e, D3e, G3e, C3e, G3e, Bb3e, F3e, A3e, C4e, F3q,
+        re, END
+    },
     /* The Crooked Man: Little Songs of Long Ago, 4/4 */
-    "T120 E4e A4e A4e A4e A4e A4q G#4e A4e B4e B4e B4e B4e B4q. B4e C#5e C#5e C#5e C#5e E5q D5e "
-    "C#5e C#5e B4e B4e B4e B4q. E5e E5e C#5e C#5e C#5e C#5q. C#5e D5e B4e B4e B4e B4q E5e D5e "
-    "C#5q B4e A4e B4e B4e A4e G#4e A4e A4e A4e A4e A4q / re A3h. rq E3h. rq A3h C#4q B3e A3e E4q "
-    "E3q E3q rq C#4h F#3q. re B3h E3q G#3q A3q C#3q D3q E3q A2q F#3q A2q",
+    (const Note[]){
+        T(120), E4e, A4e, A4e, A4e, A4e, A4q, Gs4e, A4e, B4e, B4e, B4e, B4e, B4qd, B4e, Cs5e, Cs5e,
+        Cs5e, Cs5e, E5q, D5e, Cs5e, Cs5e, B4e, B4e, B4e, B4qd, E5e, E5e, Cs5e, Cs5e, Cs5e, Cs5qd,
+        Cs5e, D5e, B4e, B4e, B4e, B4q, E5e, D5e, Cs5q, B4e, A4e, B4e, B4e, A4e, Gs4e, A4e, A4e, A4e,
+        A4e, A4q, BASS, re, A3hd, rq, E3hd, rq, A3h, Cs4q, B3e, A3e, E4q, E3q, E3q, rq, Cs4h, Fs3qd,
+        re, B3h, E3q, Gs3q, A3q, Cs3q, D3q, E3q, A2q, Fs3q, A2q, END
+    },
     /* Jack Be Nimble: Sixty Songs from Mother Goose, melody only, 6/8 */
-    "T150 D4q G4e B4q G4e E4q G4e B4q re G4q B4e D5e B4e G4e A4q E4e A4q. D4q G4e B4q G4e E4q G4e "
-    "B4q re A4q C5e E5s A4e. E5e D5q B4e G4q re",
+    (const Note[]){
+        T(150), D4q, G4e, B4q, G4e, E4q, G4e, B4q, re, G4q, B4e, D5e, B4e, G4e, A4q, E4e, A4qd, D4q,
+        G4e, B4q, G4e, E4q, G4e, B4q, re, A4q, C5e, E5s, A4ed, E5e, D5q, B4e, G4q, re, END
+    },
     /* The Fiddling Cat: National Nursery Rhymes, melody only, 6/8 */
-    "T160 A4e A4e A4e A4e Bb4e C5e G4e G4e G4e G4e F4e G4e A4q A4e A4e Bb4e C5e G4h+e A4e Bb4e "
-    "Bb4e Bb4e Bb4e C5e D5e C5q A4e F4e G4e A4e C4q C4e C4e D4e E4e F4h re re",
+    (const Note[]){
+        T(160), A4e, A4e, A4e, A4e, Bb4e, C5e, G4e, G4e, G4e, G4e, F4e, G4e, A4q, A4e, A4e, Bb4e,
+        C5e, TIED(G4h, G4e), A4e, Bb4e, Bb4e, Bb4e, Bb4e, C5e, D5e, C5q, A4e, F4e, G4e, A4e, C4q,
+        C4e, C4e, D4e, E4e, F4h, re, re, END
+    },
     /* Tommy Tucker: Little Songs of Long Ago, 3/8 */
-    "T113 D4e D4e D4e G4e G4e re A4e A4e A4e B4e B4e re D5e D5e D5e D5e. C5s B4e A4e G4e F#4e G4e "
-    "G4e re D4e D4e D4e G4e G4e G4e A4e A4e A4e B4q re D5e D5e D5e D5e. C5s B4e A4e G4e F#4e G4q "
-    "re / G3q D3e B2q re D3e F#3e C4e G3e B3e D4e B2e D3e G3e B2e D3e G3e D3e A3e C4e G3e B3e D4e "
-    "G3q D3e B2q re D3e F#3e C4e G3e B3e D4e B2e D3e G3e B2e D3e G3e D3e A3e C4e G3q re",
+    (const Note[]){
+        T(113), D4e, D4e, D4e, G4e, G4e, re, A4e, A4e, A4e, B4e, B4e, re, D5e, D5e, D5e, D5ed, C5s,
+        B4e, A4e, G4e, Fs4e, G4e, G4e, re, D4e, D4e, D4e, G4e, G4e, G4e, A4e, A4e, A4e, B4q, re,
+        D5e, D5e, D5e, D5ed, C5s, B4e, A4e, G4e, Fs4e, G4q, re, BASS, G3q, D3e, B2q, re, D3e, Fs3e,
+        C4e, G3e, B3e, D4e, B2e, D3e, G3e, B2e, D3e, G3e, D3e, A3e, C4e, G3e, B3e, D4e, G3q, D3e,
+        B2q, re, D3e, Fs3e, C4e, G3e, B3e, D4e, B2e, D3e, G3e, B2e, D3e, G3e, D3e, A3e, C4e, G3q,
+        re, END
+    },
     /* Wee Willie Winkie: a new tune, written for the game (no old one found), 6/8 */
-    "T120 C5q A4e C5q A4e Bb4q G4e Bb4q G4e A4q F4e A4q C5e G4q. C4q. C5q A4e C5q A4e D5q Bb4e "
-    "G4q E4e F4q A4e G4q E4e F4h.",
+    (const Note[]){
+        T(120), C5q, A4e, C5q, A4e, Bb4q, G4e, Bb4q, G4e, A4q, F4e, A4q, C5e, G4qd, C4qd, C5q, A4e,
+        C5q, A4e, D5q, Bb4e, G4q, E4e, F4q, A4e, G4q, E4e, F4hd, END
+    },
     /* Simple Simon: Little Songs of Long Ago, 2/2 */
-    "T130 G4q. F#4e E4q G4q A4q. G4e F#4e D4q re E4e E4q. F#4q. F#4e G4h. G4q G4q. F#4e E4q G4q "
-    "A4q. G4e F#4e D4q re E4e E4q. F#4q. F#4e G4h. rq C5q. B4e C5q D5q E5q D5q C5q B4q C5q B4q "
-    "A4q G4q B4q. A4e G4q F#4q G4q. F#4e E4q G4q A4q. G4e F#4e D4e re D4e E4q. E4e F#4q F#4q G4e "
-    "G4q. rh / G2h C3h A2h D3q. re C3h D3h G2h. rq G2h C3h A2h D3q. re C3h D3h G2h. rq E3h. B2q "
-    "C3w A2q B2q C3q C#3q D3w G2h C3h A2h D3q rq C3h D3h G2h rh",
+    (const Note[]){
+        T(130), G4qd, Fs4e, E4q, G4q, A4qd, G4e, Fs4e, D4q, re, E4e, E4qd, Fs4qd, Fs4e, G4hd, G4q,
+        G4qd, Fs4e, E4q, G4q, A4qd, G4e, Fs4e, D4q, re, E4e, E4qd, Fs4qd, Fs4e, G4hd, rq, C5qd, B4e,
+        C5q, D5q, E5q, D5q, C5q, B4q, C5q, B4q, A4q, G4q, B4qd, A4e, G4q, Fs4q, G4qd, Fs4e, E4q,
+        G4q, A4qd, G4e, Fs4e, D4e, re, D4e, E4qd, E4e, Fs4q, Fs4q, G4e, G4qd, rh, BASS, G2h, C3h,
+        A2h, D3qd, re, C3h, D3h, G2hd, rq, G2h, C3h, A2h, D3qd, re, C3h, D3h, G2hd, rq, E3hd, B2q,
+        C3w, A2q, B2q, C3q, Cs3q, D3w, G2h, C3h, A2h, D3q, rq, C3h, D3h, G2h, rh, END
+    },
 };
 
-/* one note of the tune: when it starts and how long it lasts (seconds), and its pitch (Hz; 0 for a rest) */
-typedef struct { float at, len, hz, vol; } Note;
+/* one sound of the tune: when it starts and how long it lasts (seconds), and its pitch (Hz; 0 for a rest) */
+typedef struct { float at, len, hz, vol; } Tone;
 
-/* Reads a tune into notes. Returns how many, or -1 if it does not read; out may be NULL just to check. */
-static int TuneParse(const char *s, Note *out, int max) {
+/* Lays a tune out in time. Returns how many tones, or -1 if it is not a tune; out may be NULL just to check. */
+static int TuneRead(const Note *tune, Tone *out, int max) {
     float quarter = 60.0f / 100, at = 0, vol = 1;
     int n = 0;
-    while (*s) {
-        while (*s == ' ' || *s == '\n' || *s == '\t' || *s == '|') s++;
-        if (!*s) break;
-        if (*s == '/') { at = 0; vol = 0.5f; s++; continue; }   /* the bass, from the top */
-        if (*s == 'T') {                                   /* tempo */
-            char *end;
-            long bpm = strtol(s + 1, &end, 10);
-            if (end == s + 1 || bpm < 20 || bpm > 400) return -1;
+    for (; *tune != END; tune++) {
+        if (*tune == BASS) { at = 0; vol = 0.5f; continue; }   /* the bass, from the top */
+        if (NoteIsTempo(*tune)) {
+            int bpm = NoteTempo(*tune);
+            if (bpm < 20 || bpm > 400) return -1;
             quarter = 60.0f / (float)bpm;
-            s = end;
             continue;
         }
-        float hz = 0;
-        if (*s == 'r') s++;
-        else {
-            static const int STEP[7] = { 9, 11, 0, 2, 4, 5, 7 };     /* A B C D E F G, in semitones above C */
-            if (*s < 'A' || *s > 'G') return -1;
-            int semis = STEP[*s - 'A'];
-            s++;
-            if (*s == '#') { semis++; s++; }
-            else if (*s == 'b') { semis--; s++; }
-            if (*s < '0' || *s > '8') return -1;
-            semis += (*s - '0' + 1) * 12;                  /* MIDI numbering: C4 = 60 */
-            s++;
-            hz = 440.0f * powf(2.0f, (semis - 69) / 12.0f);
-        }
-        float beats = 0;
-        do {
-            float b;
-            if (*s == '+') s++;
-            switch (*s) {
-                case 'w': b = 4; break;
-                case 'h': b = 2; break;
-                case 'q': b = 1; break;
-                case 'e': b = 0.5f; break;
-                case 's': b = 0.25f; break;
-                default: return -1;
-            }
-            s++;
-            if (*s == '.') { b *= 1.5f; s++; }
-            beats += b;
-        } while (*s == '+');
-        if (*s && *s != ' ' && *s != '\n' && *s != '\t' && *s != '|') return -1;   /* stray characters */
-        if (n >= max) return -1;
-        if (out) out[n] = (Note){ at, beats * quarter, hz, vol };
+        int pitch = NotePitch(*tune), ticks = NoteTicks(*tune);
+        if (*tune < 0 || *tune > 0xFFFF || !ticks || n >= max) return -1;
+        float beats = (float)ticks / NOTE_TICKS;
+        float hz = pitch ? 440.0f * powf(2.0f, (pitch - 69) / 12.0f) : 0;   /* MIDI numbering: A4 = 69 */
+        if (out) out[n] = (Tone){ at, beats * quarter, hz, vol };
         n++;
         at += beats * quarter;
     }
     return n;
 }
 
-bool TuneValid(const char *tune) { return tune && TuneParse(tune, NULL, 1000) > 0; }
+bool TuneValid(const Note *tune) { return tune && TuneRead(tune, NULL, 1000) > 0; }
 
 /* The music box: every note is a plucked steel tine. It rings on after the next note starts and
    fades on its own, the low notes more slowly than the high ones, with a short bright "tink" at the
-   start. Returns the number of samples, or -1 (and *pcm NULL) if the tune does not read. */
-int TuneRender(const char *tune, short **pcm) {
+   start. Returns the number of samples, or -1 (and *pcm NULL) if it is not a tune. */
+int TuneRender(const Note *tune, short **pcm) {
     *pcm = NULL;
-    static Note notes[1000];
-    int n = tune ? TuneParse(tune, notes, 1000) : -1;
+    static Tone notes[1000];
+    int n = tune ? TuneRead(tune, notes, 1000) : -1;
     if (n <= 0) return -1;
     float end = 0;
     for (int i = 0; i < n; i++) end = fmaxf(end, notes[i].at + notes[i].len);

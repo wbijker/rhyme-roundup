@@ -726,14 +726,14 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--selftest") == 0) return SelfTest();
     /* --dump dir: write the generated scene's parts to text files, for checking against a reference */
     if (argc > 2 && strcmp(argv[1], "--dump") == 0) { SceneGenerate(argv[2]); return 0; }
-    /* --wav who out.wav: play a character's tune (0-17) into a file, or a tune written out as in rhymes.c */
+    /* --wav who out.wav: play a character's tune (0-17) into a file */
     if (argc > 3 && strcmp(argv[1], "--wav") == 0) {
         char *end;
         long who = strtol(argv[2], &end, 10);
-        const char *tune = *end == 0 && who >= 0 && who < NUM_QUESTS ? TUNES[who] : argv[2];
+        const Note *tune = *end == 0 && who >= 0 && who < NUM_QUESTS ? TUNES[who] : NULL;
         short *pcm;
         int n = TuneRender(tune, &pcm);
-        if (n <= 0) { printf("that tune does not read\n"); return 1; }
+        if (n <= 0) { printf("no such tune\n"); return 1; }
         Wave w = { .frameCount = (unsigned)n, .sampleRate = TUNE_RATE, .sampleSize = 16, .channels = 1, .data = pcm };
         bool ok = ExportWave(w, argv[3]);
         free(pcm);
