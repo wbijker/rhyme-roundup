@@ -573,6 +573,7 @@ static bool OnBank(double x, double z) {
     return n > -.5 && n < 1.5;
 }
 static int markV, markF, markS, markT;
+static bool thinned;                      /* this tree is one of those left out to keep the woods walkable */
 static void TreeBegin(void) {
     markV = SCENE.scenery.count; markF = SCENE.sceneryFar.count; markS = NUM_SOLIDS; markT = NUM_TREES;
     ObjNew();
@@ -582,7 +583,7 @@ static bool NoPlants(double x, double z) {
     return WorldWater(x, z) < 12 || OnBank(x, z);
 }
 static void TreeEnd(double x, double z) {
-    if (NoPlants(x, z)) { SCENE.scenery.count = markV; SCENE.sceneryFar.count = markF; NUM_SOLIDS = markS; NUM_TREES = markT; }
+    if (thinned || NoPlants(x, z)) { SCENE.scenery.count = markV; SCENE.sceneryFar.count = markF; NUM_SOLIDS = markS; NUM_TREES = markT; }
     curObj = 0;
 }
 static void Pine(double x, double z, double s) {
@@ -1385,6 +1386,9 @@ static void BuildPlants(void) {
     /* how many pines and round trees each screen gets, rows 1-5 by columns A-G */
     static const int PINES[5][7] = { { 14, 10, 0, 0, 0, 22, 8 }, { 14, 6, 0, 2, 0, 6, 22 }, { 8, 8, 0, 0, 0, 12, 10 }, { 22, 6, 0, 0, 0, 14, 18 }, { 18, 4, 0, 0, 2, 10, 16 } };
     static const int ROUND[5][7] = { { 1, 3, 0, 1, 0, 0, 0 }, { 0, 1, 0, 2, 0, 1, 0 }, { 1, 2, 0, 10, 0, 2, 1 }, { 2, 3, 0, 2, 0, 6, 2 }, { 2, 6, 3, 5, 9, 4, 2 } };
+    /* Every third tree of a screen is left out, to leave room to walk between them. It is still
+       worked out, and holds its ground until the forest is done, so everything else keeps its place. */
+    int thinAt[220], thinN = 0;
     for (int r = 0; r < 5; r++)
         for (int c = 0; c < 7; c++) {
             P2 p = WorldCell(c, r + 1, 0, 0);
@@ -1395,9 +1399,12 @@ static void BuildPlants(void) {
                         double x = p.x + R(-28, 28);
                         double z = p.z + R(-28, 28);
                         if (!Free(x, z, 1.5)) continue;
+                        thinned = k % 3 == 2;
+                        if (thinned && thinN < 220) thinAt[thinN++] = NUM_EXCL;
                         if (kind) { double s = R(.8, 1.25); Round(x, z, s, c == 4 && r == 4 ? 0x58b838 : 0x3caa38); }
                         else { double s = R(.8, 1.5); Pine(x, z, s); }
                         ExclAdd(x, z, 1.6);
+                        thinned = false;
                         break;
                     }
             }
@@ -1411,6 +1418,7 @@ static void BuildPlants(void) {
         if (Rnd() < .8) { double s = R(1, 1.8); Pine(x, z, s); }
         else { double s = R(1, 1.4); Round(x, z, s, 0x4cb83c); }
     }
+    for (int i = 0; i < thinN; i++) EXCL[thinAt[i]].r = 0;       /* grass may grow where a tree was left out */
 
     BuildExclGrid();
     /* grass tufts: three thin blades each */
