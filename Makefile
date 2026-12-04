@@ -9,7 +9,7 @@ else
 LIBS := -lGL -lm -lpthread -ldl -lrt -lX11
 endif
 
-rhyme: $(SRC) src/game.h src/net.h $(RAYLIB)/libraylib.a
+rhyme: $(SRC) src/game.h src/net.h src/note.h $(RAYLIB)/libraylib.a
 	$(CC) $(CFLAGS) -o $@ $(SRC) $(RAYLIB)/libraylib.a $(LIBS)
 
 # raylib is not committed; fetch and build it on first use
