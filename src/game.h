@@ -44,6 +44,7 @@ typedef struct {
     NpcKind kind;
     /* runtime */
     bool done;
+    int by;              /* who brought their thing back: that player's seat + 1, or 0 while it is still lost */
     Bubble bubble;
     float bubbleTimer;
 } Npc;
@@ -60,11 +61,24 @@ typedef struct {
     int held;            /* item index or -1 */
 } Player;
 
+/* The second player, on another machine (multi.c). Where they are drawn eases towards where they
+   were last heard to be. */
+typedef struct {
+    bool here;
+    float x, z, facing, walkPhase;
+    float nx, nz, nfacing;              /* as last heard */
+    bool moving;
+    int held;                           /* item index or -1 */
+    int place;                          /* as an item's "where": -1 outdoors, WHERE_ROOF, else the building they are in */
+} Other;
+
 typedef struct {
     Npc npcs[NUM_QUESTS];      /* npc i wants item i */
     Item items[NUM_QUESTS];
     Player player;
-    int score;
+    Other other;
+    int score;                          /* things returned, by both players together ... */
+    int scores[2];                      /* ... and by each: [0] whoever hosts (or plays alone), [1] whoever joined */
     bool won;
     float time;
     int inside;                         /* building the player is in, or -1 outdoors; indoors x, z are room coordinates */
@@ -74,9 +88,14 @@ typedef struct {
     float intro;                        /* the opening flight: 0 at take-off .. 1 once it is over */
     bool honk;                          /* set when the player bumps into the goose; whoever plays the sound clears it */
     int rhyme;                          /* set to a character on giving them back their thing (else -1); whoever shows the rhyme clears it */
+    int heard;                          /* the same when it was the other player who did; whoever tells of it clears it */
+    int honks;                          /* how often the goose has been bumped into, so the other machine hears it too */
+    bool fresh;                         /* set when the host's game replaces this one (on joining, or a new shuffle); whoever resets the view clears it */
 } Game;
 
 extern Game G;
+extern int SEAT;                        /* 0 playing alone or hosting, 1 joined to someone else's game (which then makes the rules) */
+extern unsigned GAMES;                  /* counts GameInit calls: a host's guest starts afresh when it changes */
 extern const char *ITEM_NAMES[NUM_QUESTS];
 
 /* ---------- rhymes.c: each character's verse and tune, and the music box that plays it ---------- */
@@ -207,10 +226,33 @@ float  GameItemY(int i);                                      /* height of the f
 float  GameRoomSouth(const Building *b);                      /* z of a room's south wall, where its door is */
 void   GameMovePlayer(float dx, float dz);
 Target GameFindTarget(void);
+float  GameStartX(void);                                      /* the two players start side by side */
+float  GameOtherY(void);                                      /* height of the floor the other player stands on */
+bool   GameSeesOther(void);                                   /* is the other player in the same place as this one? */
 void   GameAction(void);
 void   GameDrop(void);
+void   GameActAs(bool other, Target t);                       /* the same, for either player and a given target */
+void   GameDropAs(bool other);
+void   GameOtherGone(void);                                   /* the other player has left: what they carried stays behind */
 void   GameUpdate(float dt);
 bool   GameBlocked(float x, float z, float radius);
+
+/* ---------- multi.c: a second player on another machine ---------- */
+typedef enum {
+    MULTI_ALONE,
+    MULTI_HOSTING,                  /* this machine makes the rules; G.other.here says whether anyone has joined */
+    MULTI_JOINING,                  /* reaching for a host, or waiting for it to say how its game stands */
+    MULTI_JOINED,
+    MULTI_LOST                      /* the host could not be reached, or has gone */
+} MultiState;
+typedef enum { ASK_USE, ASK_DROP, ASK_SKIP } Ask;
+bool        MultiCreate(void);                                /* host a game; false if the port is taken */
+void        MultiJoin(const char *address);
+void        MultiLeave(void);
+MultiState  MultiStatus(void);
+void        MultiUpdate(float dt, double now);                /* once a frame: hear the other machine, tell it how things stand */
+void        MultiAsk(Ask what, Target t);                     /* joined: ask the host to do something for this player */
+bool        MultiBusy(void);                                  /* joined: something asked has not been answered yet */
 
 /* ---------- draw.c: characters and items ---------- */
 void DrawItemModel(int id);

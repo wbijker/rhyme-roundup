@@ -19,14 +19,39 @@ all over the land. Walk around, find them, and bring each one back to its owner.
   and landing by the river (Space skips it). Afterwards the goose wanders the meadow
   where you start. Bump into it and it honks.
 
+- Two can play together, each at their own computer: one picks **Create a game for two** on
+  the title screen, the other **Join a friend's game** (see below).
+
 ![Old King Cole showing a picture of the bowl he lost](assets/screenshot-bubble.png)
+
+## Playing together
+
+The title screen offers three things: play alone, create a game, or join one.
+
+- **Create a game for two** starts a game straight away and keeps it open for a friend. Until
+  they arrive, the address to join at is shown under the score.
+- **Join a friend's game** lists the games found on the same network (home Wi-Fi, say): pick
+  one and press Enter. If none shows up, type the address the friend's game shows.
+- Both players walk the same valley and see each other (the one who joined wears a blue cap),
+  and work together: 18 things to return between them, with a count of who returned how many.
+  Each still carries one thing at a time. Whoever hands a thing back gets the rhyme; the other
+  is told about it in a line at the top.
+- A friend can join a game that is already under way, and leave again; what they carried stays
+  where they stood. If the one who created the game leaves, the game ends for both.
+- R on the creating side deals a new game for both; on the joining side it leaves the game.
+
+The two computers talk directly to each other on port 27182 (TCP for the game, UDP for
+finding games on the local network). The first time, the computer that creates the game may
+ask whether to allow incoming connections: say yes. Playing over the internet works too if
+the creating side forwards TCP port 27182 on its router and the other types its public address.
 
 ## Built with
 
 | What | Used for |
 |------|----------|
-| C (C99) | all game code, about 3,300 lines in `src/` |
+| C (C99) | all game code, about 6,500 lines in `src/` |
 | [raylib 5.5](https://www.raylib.com) | window, input, 2D/3D drawing, sound; linked statically |
+| BSD sockets / Winsock | the two-player game: no library, just the system's own sockets |
 | OpenGL 3.3 / GLSL 330 | a lit shader (sun, sky light, baked sun shadows, haze, filmic tone mapping) and a sky shader |
 | make + clang | build (`make`, `make test`, `make build`) |
 | sips, iconutil, codesign | macOS app bundle and icon |
@@ -49,7 +74,8 @@ characters and name are original to this project.
 
     make        # first run clones and builds raylib 5.5 into vendor/
     ./rhyme
-    make test   # headless test: rules over 300 shuffles, and that every place can be walked to
+    make test   # headless tests: rules over 300 shuffles, that every place can be walked to,
+                # and two programs playing a short game with each other over the network
 
 ## Release builds
 
@@ -62,7 +88,7 @@ characters and name are original to this project.
 All four are built on a Mac. Each is a single program with raylib linked in.
 
 - **Windows**: cross-compiled with mingw-w64 and linked statically, so it needs no
-  extra DLLs, only ones that ship with Windows 10 and later.
+  extra DLLs, only ones that ship with Windows 10 and later (Winsock among them).
 - **Linux**: compiled in a container (Docker or Podman must be running) against
   an old glibc, so it runs on distributions from about 2020 on (glibc 2.29+) that
   have X11 and OpenGL 3.3.

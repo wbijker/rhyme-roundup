@@ -1,6 +1,6 @@
 RAYLIB  := vendor/raylib/src
 CFLAGS  := -O2 -Wall -std=c99 -I$(RAYLIB)
-SRC     := src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c src/rhymes.c
+SRC     := src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c src/rhymes.c src/multi.c src/net.c
 
 UNAME := $(shell uname)
 ifeq ($(UNAME),Darwin)
@@ -9,7 +9,7 @@ else
 LIBS := -lGL -lm -lpthread -ldl -lrt -lX11
 endif
 
-rhyme: $(SRC) src/game.h $(RAYLIB)/libraylib.a
+rhyme: $(SRC) src/game.h src/net.h $(RAYLIB)/libraylib.a
 	$(CC) $(CFLAGS) -o $@ $(SRC) $(RAYLIB)/libraylib.a $(LIBS)
 
 # raylib is not committed; fetch and build it on first use
@@ -21,8 +21,10 @@ $(RAYLIB)/libraylib.a:
 run: rhyme
 	./rhyme
 
+# rules and reachability headless, then two programs playing a short scripted game with each other
 test: rhyme
 	./rhyme --selftest
+	./rhyme --nettest host & HOST=$$!; ./rhyme --nettest join; JOIN=$$?; wait $$HOST && test $$JOIN = 0
 
 # 1024px master icon, rendered by the game from its own models (committed; delete to regenerate)
 assets/icon.png: | rhyme

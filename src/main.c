@@ -1,4 +1,5 @@
 #include "game.h"
+#include "net.h"
 #include "rlgl.h"
 #include <math.h>
 #include <stdio.h>
@@ -45,6 +46,27 @@ static int UiW(void) { return (int)(GetScreenWidth() / UiScale()); }
 static int UiH(void) { return 720; }
 
 static Target autoLast = { TARGET_NONE, -1 };   /* what was last acted on, so each approach acts once */
+
+/* Before a game comes the title: play alone, create a game for a friend to join from another
+   machine, or join a friend's. Behind it the goose hangs in the air, about to fly in. */
+typedef enum { AT_TITLE, AT_JOIN, AT_PLAY } Screen;
+static Screen at = AT_PLAY;
+static int menuPick = 0, joinPick = 0;
+static char joinText[40] = "";                  /* an address typed in on the join screen */
+static char joinTo[48] = "";                    /* the host being reached for just now, or "" */
+static char note[120] = "";                     /* said on the title or join screen when something did not work */
+static char myAddress[48] = "";                 /* hosting: where friends can find this machine */
+static char toast[120] = "";                    /* a line of news at the top of the picture */
+static float toastTime = 0;
+static bool otherWas = false;                   /* the other player was here last frame */
+static Sound honk;
+#define MENU_ITEMS 3
+static const char *MENU[MENU_ITEMS] = { "Play alone", "Create a game for two", "Join a friend's game" };
+
+static void Toast(const char *text) { snprintf(toast, sizeof(toast), "%s", text); toastTime = 4.5f; }
+static Vector2 UiMouse(void) { Vector2 m = GetMousePosition(); return (Vector2){ m.x / UiScale(), m.y / UiScale() }; }
+static Rectangle MenuRect(int i) { return (Rectangle){ UiW() / 2.0f - 210, 300.0f + i * 66, 420, 54 }; }
+static Rectangle JoinRect(int i) { return (Rectangle){ UiW() / 2.0f - 250, 268.0f + i * 40, 500, 36 }; }
 
 /* Render every item once into a small texture: these are the "pictures" characters show. */
 static void BuildIcons(void) {
@@ -147,6 +169,12 @@ static void DrawMap(void) {
         int tw = MeasureText(n->name, 10);
         DrawText(n->name, (int)(p.x - tw / 2), (int)p.y + ((i & 1) ? -18 : 8), 10, (Color){ 40, 40, 50, 255 });
     }
+    if (G.other.here) {                             /* the other player: indoors, shown at the door */
+        Vector2 op = { MX(G.other.x), MY(G.other.z) };
+        if (G.other.place >= 0 && G.other.place < NUM_BUILDINGS) op = (Vector2){ MX(BUILDINGS[G.other.place].doorX), MY(BUILDINGS[G.other.place].doorZ) };
+        DrawCircleV(op, 8, (Color){ 255, 255, 255, 220 });
+        DrawCircleV(op, 5.5f, (Color){ 240, 140, 30, 255 });
+    }
     /* player arrow points where the camera looks */
     Vector2 pp = { MX(G.player.x), MY(G.player.z) };
     if (G.inside >= 0) pp = (Vector2){ MX(BUILDINGS[G.inside].doorX), MY(BUILDINGS[G.inside].doorZ) };   /* indoors: shown at the door */
@@ -160,7 +188,8 @@ static void DrawMap(void) {
                  (Vector2){ pp.x - f.x * 6 - f.y * 5, pp.y - f.y * 6 + f.x * 5 }, (Color){ 30, 60, 200, 255 });
 #undef MX
 #undef MY
-    DrawText("MAP  -  red: still waiting   green: happy   blue: you", (int)ox, (int)(oy + h + 16), 16, RAYWHITE);
+    DrawText(G.other.here ? "MAP  -  red: still waiting   green: happy   blue: you   orange: your friend"
+                          : "MAP  -  red: still waiting   green: happy   blue: you", (int)ox, (int)(oy + h + 16), 16, RAYWHITE);
 }
 
 static void DrawChecklist(void) {
@@ -242,7 +271,7 @@ static bool showFps = false;               /* F3 */
 static void DrawHud(Camera3D cam) {
     int sw = UiW(), sh = UiH();
     if (G.intro < 1) {                     /* during the opening flight: just the title, then a hint */
-        float a = fminf(1.0f, fminf(G.intro / 0.05f, (0.42f - G.intro) / 0.08f));
+        float a = fminf(1.0f, (0.42f - G.intro) / 0.08f);      /* it is already up, from the title screen */
         if (a > 0) {
             const char *title = "Rhyme Roundup";
             int tw = MeasureText(title, 72);
@@ -261,6 +290,18 @@ static void DrawHud(Camera3D cam) {
     DrawText(TextFormat("Returned  %d / %d", G.score, NUM_QUESTS), 28, 25, 22, RAYWHITE);
     int secs = (int)G.time;
     DrawText(TextFormat("%d:%02d", secs / 60, secs % 60), 28, 64, 18, (Color){ 255, 255, 255, 200 });
+    if (MultiStatus() != MULTI_ALONE) {    /* two players: who has returned how many, or where a friend can join */
+        const char *two = G.other.here || G.scores[1 - SEAT] ? TextFormat("You %d    Friend %d", G.scores[SEAT], G.scores[1 - SEAT])
+                        : myAddress[0] ? TextFormat("A friend can join at %s", myAddress) : "Waiting for a friend to join";
+        DrawRectangleRounded((Rectangle){ 14, 90, MeasureText(two, 18) + 28.0f, 30 }, 0.4f, 8, (Color){ 0, 0, 0, 110 });
+        DrawText(two, 28, 96, 18, RAYWHITE);
+    }
+    if (toastTime > 0) {
+        unsigned char a = (unsigned char)(255 * fminf(1.0f, toastTime / 0.5f));
+        int tw = MeasureText(toast, 20);
+        DrawRectangleRounded((Rectangle){ sw / 2.0f - tw / 2.0f - 18, 16, tw + 36.0f, 38 }, 0.5f, 8, (Color){ 20, 30, 60, (unsigned char)(a * 0.7f) });
+        DrawText(toast, sw / 2 - tw / 2, 25, 20, (Color){ 255, 236, 140, a });
+    }
 
     /* what the player carries */
     Rectangle slot = { sw - 136.0f, sh - 136.0f, 120, 120 };
@@ -296,9 +337,12 @@ static void DrawHud(Camera3D cam) {
         Rectangle box = { sw / 2.0f - 290, sh / 2.0f - 90, 580, 180 };
         DrawRectangleRounded(box, 0.15f, 10, (Color){ 255, 255, 255, 240 });
         DrawRectangleRoundedLinesEx(box, 0.15f, 10, 4, (Color){ 70, 70, 90, 255 });
-        const char *q = "Start a new game?";
-        const char *d = TextFormat("You will lose your %d of %d returned.", G.score, NUM_QUESTS);
-        const char *k = "Y / Enter: restart        N: keep playing";
+        bool joined = SEAT == 1;           /* the game is the host's: all a guest can do is leave it */
+        const char *q = joined ? "Leave this game?" : "Start a new game?";
+        const char *d = joined ? "Your friend carries on without you."
+                      : G.other.here ? TextFormat("Both of you start again, and lose the %d of %d returned.", G.score, NUM_QUESTS)
+                                     : TextFormat("You will lose your %d of %d returned.", G.score, NUM_QUESTS);
+        const char *k = joined ? "Y / Enter: leave        N: keep playing" : "Y / Enter: restart     T: title screen     N: keep playing";
         DrawText(q, sw / 2 - MeasureText(q, 34) / 2, (int)box.y + 26, 34, (Color){ 40, 40, 60, 255 });
         DrawText(d, sw / 2 - MeasureText(d, 20) / 2, (int)box.y + 78, 20, DARKGRAY);
         DrawText(k, sw / 2 - MeasureText(k, 20) / 2, (int)box.y + 126, 20, (Color){ 30, 60, 200, 255 });
@@ -307,10 +351,66 @@ static void DrawHud(Camera3D cam) {
     else if (G.won) {
         DrawRectangle(0, 0, sw, sh, (Color){ 20, 30, 60, 150 });
         const char *a = "Everything is back where it belongs!";
-        const char *b = TextFormat("All %d returned in %d:%02d  -  press R to play again", NUM_QUESTS, secs / 60, secs % 60);
+        const char *b = SEAT == 1 ? TextFormat("All %d returned in %d:%02d  -  your friend can start a new game", NUM_QUESTS, secs / 60, secs % 60)
+                                  : TextFormat("All %d returned in %d:%02d  -  press R to play again", NUM_QUESTS, secs / 60, secs % 60);
         DrawText(a, sw / 2 - MeasureText(a, 44) / 2, sh / 2 - 60, 44, (Color){ 255, 230, 120, 255 });
         DrawText(b, sw / 2 - MeasureText(b, 22) / 2, sh / 2 + 10, 22, RAYWHITE);
     }
+}
+
+/* the title screen, and the screen for joining a friend's game */
+static void DrawMenu(void) {
+    int sw = UiW(), sh = UiH();
+    const char *title = "Rhyme Roundup";
+    int tw = MeasureText(title, 72);
+    DrawText(title, sw / 2 - tw / 2 + 3, 113, 72, (Color){ 20, 30, 60, 150 });
+    DrawText(title, sw / 2 - tw / 2, 110, 72, (Color){ 255, 236, 140, 255 });
+    const Color ink = { 40, 40, 60, 255 }, soft = { 110, 110, 125, 255 }, blue = { 30, 60, 200, 255 };
+    if (at == AT_TITLE) {
+        for (int i = 0; i < MENU_ITEMS; i++) {
+            Rectangle r = MenuRect(i);
+            bool on = i == menuPick;
+            DrawRectangleRounded(r, 0.4f, 8, on ? (Color){ 255, 255, 255, 240 } : (Color){ 255, 255, 255, 170 });
+            if (on) DrawRectangleRoundedLinesEx(r, 0.4f, 8, 4, blue);
+            DrawText(MENU[i], (int)(r.x + r.width / 2) - MeasureText(MENU[i], 26) / 2, (int)r.y + 14, 26, on ? blue : ink);
+        }
+        const char *k = "Up / Down and Enter, or click";
+        DrawText(k, sw / 2 - MeasureText(k, 16) / 2, (int)MenuRect(MENU_ITEMS).y + 6, 16, (Color){ 255, 255, 255, 200 });
+    } else {
+        Rectangle box = { sw / 2.0f - 290, 210, 580, 400 };
+        DrawRectangleRounded(box, 0.08f, 10, (Color){ 255, 255, 255, 235 });
+        DrawRectangleRoundedLinesEx(box, 0.08f, 10, 4, (Color){ 70, 70, 90, 255 });
+        if (joinTo[0]) {                   /* reaching for a host */
+            const char *j = TextFormat("Joining %s ...", joinTo), *k = "Esc: give up";
+            DrawText(j, sw / 2 - MeasureText(j, 28) / 2, 370, 28, ink);
+            DrawText(k, sw / 2 - MeasureText(k, 18) / 2, 570, 18, blue);
+        } else {
+            DrawText("Games on this network", (int)box.x + 40, 232, 22, ink);
+            if (NetFound() == 0) DrawText(TextFormat("Looking%.*s", 1 + (int)(GetTime() * 2) % 3, "..."), (int)box.x + 40, 276, 20, soft);
+            for (int i = 0; i < NetFound(); i++) {
+                Rectangle r = JoinRect(i);
+                bool on = i == joinPick && !joinText[0];
+                DrawRectangleRounded(r, 0.4f, 6, on ? (Color){ 225, 232, 255, 255 } : (Color){ 240, 240, 244, 255 });
+                if (on) DrawRectangleRoundedLinesEx(r, 0.4f, 6, 3, blue);
+                DrawText(NetFoundName(i), (int)r.x + 16, (int)r.y + 8, 20, ink);
+                const char *a = NetFoundAddress(i);
+                DrawText(a, (int)(r.x + r.width) - MeasureText(a, 18) - 16, (int)r.y + 9, 18, soft);
+            }
+            DrawText("Or type the address your friend's game shows", (int)box.x + 40, 440, 20, ink);
+            Rectangle field = { box.x + 40, 472, 500, 40 };
+            DrawRectangleRounded(field, 0.3f, 6, (Color){ 240, 240, 244, 255 });
+            if (joinText[0]) DrawRectangleRoundedLinesEx(field, 0.3f, 6, 3, blue);
+            DrawText(TextFormat("%s%s", joinText, (int)(GetTime() * 2) % 2 ? "|" : ""), (int)field.x + 14, (int)field.y + 9, 22, ink);
+            const char *k = "Enter: join        Esc: back";
+            DrawText(k, sw / 2 - MeasureText(k, 18) / 2, 570, 18, blue);
+        }
+    }
+    if (note[0]) {
+        int nw = MeasureText(note, 20), y = at == AT_TITLE ? 540 : 530;
+        if (at == AT_TITLE) DrawRectangleRounded((Rectangle){ sw / 2.0f - nw / 2.0f - 16, y - 8.0f, nw + 32.0f, 36 }, 0.5f, 8, (Color){ 255, 255, 255, 230 });
+        DrawText(note, sw / 2 - nw / 2, y, 20, (Color){ 200, 50, 50, 255 });
+    }
+    (void)sh;
 }
 
 static Camera3D MakeCamera(void);
@@ -329,7 +429,7 @@ static Camera3D IntroCamera(void) {
     Player was = G.player;
     Vector3 e;
     GameIntroPose(1, &e, &h);
-    G.player.x = 0; G.player.z = e.z + 2; G.player.facing = PI;
+    G.player.x = GameStartX(); G.player.z = e.z + 2; G.player.facing = PI;
     Camera3D end = MakeCamera();
     G.player = was;
     G.intro = keep;
@@ -355,13 +455,109 @@ static Camera3D MakeCamera(void) {
 
 static void CloseCard(void);
 
-static void Restart(void) {
-    GameInit((unsigned)time(NULL) ^ (unsigned)(GetTime() * 1000));
-    confirmRestart = false;
+/* a new game starts with the view behind the player and nothing left over on screen */
+static void ResetView(void) {
     CloseCard();
     lookYaw = 0;
     camElev = CAM_ELEV;
     autoLast = (Target){ TARGET_NONE, -1 };
+}
+
+static unsigned NewSeed(void) { return (unsigned)time(NULL) ^ (unsigned)(GetTime() * 1000); }
+
+/* A new shuffle. Hosting, the friend who has joined stays, and starts again too. */
+static void Restart(void) {
+    Other friend = G.other;
+    GameInit(NewSeed());
+    if (MultiStatus() == MULTI_HOSTING) { G.other = friend; G.other.held = -1; }
+    confirmRestart = false;
+    ResetView();
+}
+
+/* back to the title screen, leaving any game shared with another machine */
+static void ToTitle(const char *why) {
+    MultiLeave();
+    NetLook(false);
+    GameInit(NewSeed());
+    G.intro = 0;                           /* the goose hangs in the air behind the title */
+    at = AT_TITLE;
+    confirmRestart = showMap = showList = false;
+    joinTo[0] = 0;
+    toastTime = 0;
+    otherWas = false;
+    snprintf(note, sizeof(note), "%s", why);
+    ResetView();
+    EnableCursor();
+}
+
+/* from the menus into the valley; the game itself is already set up */
+static void EnterPlay(void) {
+    at = AT_PLAY;
+    note[0] = joinTo[0] = 0;
+    otherWas = G.other.here;
+    NetLook(false);
+    ResetView();
+    DisableCursor();
+    if (G.intro < 1 && IsAudioDeviceReady()) PlaySound(honk);
+}
+
+static void Join(const char *address) {
+    if (!address[0]) return;
+    snprintf(joinTo, sizeof(joinTo), "%s", address);
+    note[0] = 0;
+    MultiJoin(address);
+}
+
+static void MenuChoose(int i) {
+    note[0] = 0;
+    if (i == 2) { at = AT_JOIN; joinPick = 0; joinText[0] = 0; NetLook(true); return; }
+    MultiLeave();
+    if (i == 1) {
+        if (!MultiCreate()) { snprintf(note, sizeof(note), "A game is already being hosted on this computer."); return; }
+        snprintf(myAddress, sizeof(myAddress), "%s", NetAddress());
+    }
+    GameInit(NewSeed());
+    G.intro = 0;                           /* arrive by goose */
+    EnterPlay();
+}
+
+static void MenuInput(void) {
+    if (IsKeyPressed(KEY_F3)) showFps = !showFps;
+    if (IsKeyPressed(KEY_F11) || (at == AT_TITLE && IsKeyPressed(KEY_F))) ToggleFull();
+    Vector2 m = UiMouse();
+    bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT), moved = GetMouseDelta().x != 0 || GetMouseDelta().y != 0;
+    if (at == AT_TITLE) {
+        if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) menuPick = (menuPick + 1) % MENU_ITEMS;
+        if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) menuPick = (menuPick + MENU_ITEMS - 1) % MENU_ITEMS;
+        for (int i = 0; i < MENU_ITEMS; i++)
+            if (CheckCollisionPointRec(m, MenuRect(i))) {
+                if (moved || click) menuPick = i;
+                if (click) { MenuChoose(i); return; }
+            }
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) MenuChoose(menuPick);
+        return;
+    }
+    if (joinTo[0]) {                       /* reaching for a host: all there is to do is give up */
+        while (GetCharPressed()) { }
+        if (IsKeyPressed(KEY_ESCAPE)) { MultiLeave(); joinTo[0] = 0; }
+        return;
+    }
+    if (IsKeyPressed(KEY_ESCAPE)) { NetLook(false); note[0] = 0; at = AT_TITLE; return; }
+    for (int c; (c = GetCharPressed()) != 0; ) {
+        int n = (int)strlen(joinText);
+        if (c > 32 && c < 127 && n < (int)sizeof(joinText) - 1) { joinText[n] = (char)c; joinText[n + 1] = 0; }
+    }
+    if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && joinText[0]) joinText[strlen(joinText) - 1] = 0;
+    int found = NetFound();
+    if (joinPick >= found) joinPick = found > 0 ? found - 1 : 0;
+    if (IsKeyPressed(KEY_DOWN) && found) joinPick = (joinPick + 1) % found;
+    if (IsKeyPressed(KEY_UP) && found) joinPick = (joinPick + found - 1) % found;
+    for (int i = 0; i < found; i++)
+        if (CheckCollisionPointRec(m, JoinRect(i))) {
+            if (moved || click) joinPick = i;
+            if (click) { Join(NetFoundAddress(i)); return; }
+        }
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) Join(joinText[0] ? joinText : NetFoundAddress(joinPick));
 }
 
 static void OpenCard(int who) {
@@ -389,7 +585,10 @@ static void HandleInput(float dt) {
     if (IsKeyPressed(KEY_F3)) showFps = !showFps;      /* works everywhere, the opening flight included */
     if (G.intro < 1) {                     /* the opening flight plays by itself; Space, Enter or a click skips it */
         G.player.moving = false;
-        if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) GameEndIntro();
+        if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if (SEAT == 1) MultiAsk(ASK_SKIP, (Target){ TARGET_NONE, -1 });       /* the flight is the host's to cut short */
+            else GameEndIntro();
+        }
         if (IsKeyPressed(KEY_F) || IsKeyPressed(KEY_F11)) ToggleFull();
         return;
     }
@@ -401,9 +600,10 @@ static void HandleInput(float dt) {
         if (cardTime > 0.8f && (key || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) CloseCard();
         return;
     }
-    if (confirmRestart) {                  /* the game is paused while the question is up */
+    if (confirmRestart) {                  /* the game is paused while the question is up (alone, that is: a shared game goes on) */
         G.player.moving = false;
-        if (IsKeyPressed(KEY_Y) || IsKeyPressed(KEY_ENTER)) Restart();
+        if (IsKeyPressed(KEY_Y) || IsKeyPressed(KEY_ENTER)) { if (SEAT == 1) ToTitle(""); else Restart(); }
+        else if (IsKeyPressed(KEY_T) && SEAT == 0) ToTitle("");
         else if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_R)) confirmRestart = false;
         return;
     }
@@ -429,18 +629,31 @@ static void HandleInput(float dt) {
     }
     /* Act once when something comes into reach. Remembering the target as it is *after* the action
        stops a swapped-out item (left on the same spot) from being swapped straight back. */
-    if (IsKeyPressed(KEY_Q)) { GameDrop(); autoLast = GameFindTarget(); }
+    /* Joined to someone else's game, the host does the acting: it is asked, and until its answer is
+       in (a frame or two) nothing more is asked; the answer is then what was "last acted on". */
+    static bool wasBusy = false;
+    bool joined = SEAT == 1, busy = MultiBusy();
+    if (wasBusy && !busy) autoLast = GameFindTarget();
+    wasBusy = busy;
+    if (IsKeyPressed(KEY_Q) && !busy && G.player.held >= 0) {
+        if (joined) { MultiAsk(ASK_DROP, (Target){ TARGET_NONE, -1 }); busy = wasBusy = true; }
+        else { GameDrop(); autoLast = GameFindTarget(); }
+    }
     Target t = GameFindTarget();
     if (t.type != TARGET_NONE && (t.type != autoLast.type || t.index != autoLast.index)) {
-        GameAction();
-        t = GameFindTarget();
+        /* With two about, things also come into reach by the other player's doing (they put something
+           down beside you). Only walking up to a thing uses it, or two players standing together
+           would hand the same things back and forth for ever. */
+        if (busy || (G.other.here && !G.player.moving)) t = autoLast;
+        else if (joined) { MultiAsk(ASK_USE, t); wasBusy = true; t = autoLast; }
+        else { GameAction(); t = GameFindTarget(); }
     }
     autoLast = t;
     if (IsKeyPressed(KEY_TAB)) showMap = !showMap;
     if (IsKeyPressed(KEY_I)) showList = !showList;
     if (IsKeyPressed(KEY_F) || IsKeyPressed(KEY_F11)) ToggleFull();
     if (IsKeyPressed(KEY_R)) {
-        if (G.won) Restart();          /* nothing to lose once the game is finished */
+        if (G.won && SEAT == 0) Restart();     /* nothing to lose once the game is finished */
         else confirmRestart = true;
     }
 }
@@ -485,7 +698,8 @@ static void RenderFrame(float dt) {
     rlEnableBackfaceCulling();
     if (fade > 0) DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), (Color){ 0, 0, 0, (unsigned char)(fminf(fade, 1) * 255) });
     BeginMode2D((Camera2D){ .zoom = UiScale() });
-    DrawHud(cam);
+    if (at == AT_PLAY) DrawHud(cam);
+    else DrawMenu();
     if (showFps) {                                   /* top right, clear of the score and the carried item */
         const char *f = TextFormat("%d FPS", GetFPS());
         int tw = MeasureText(f, 18);
@@ -694,6 +908,97 @@ static int SelfTest(void) {
     return 0;
 }
 
+/* ---------- headless test of two players: ./rhyme --nettest host, and beside it ./rhyme --nettest join ----------
+   Two programs on this machine play a short scripted game with each other over the real wire. */
+
+static double testNow = 0;
+static void TestStep(void) {
+    NetNap(5);
+    testNow += 0.005;
+    MultiUpdate(0.005f, testNow);
+    GameUpdate(0.005f);
+}
+/* keep the two machines talking until something is so, or ten seconds have gone by */
+#define UNTIL(cond, ...) do { double t0_ = testNow; while (!(cond) && testNow - t0_ < 10) TestStep(); CHECK(cond, __VA_ARGS__); } while (0)
+
+static int NetTestHost(void) {
+    GameInit(5);
+    CHECK(MultiCreate(), "host: could not open the port (is a game being hosted on this machine?)");
+    GoToItem(7);
+    GameAction();
+    CHECK(G.player.held == 7, "host: pick up failed");
+    UNTIL(G.other.here, "host: nobody joined");
+    UNTIL(G.heard == 4, "host: did not hear of the guest's delivery");
+    CHECK(G.npcs[4].done && G.npcs[4].by == 2 && G.scores[1] == 1 && G.score == 1 && G.other.held == -1, "host: the guest's delivery was not scored to them");
+    CHECK(G.player.held == 7, "host: the guest took what the host was carrying");
+    GoToItem(2);
+    GameAction();
+    CHECK(G.player.held == 2 && StandNear(G.npcs[2].x, G.npcs[2].z, NPC_REACH), "host: could not carry item 2 to its owner");
+    GameAction();
+    CHECK(G.rhyme == 2 && G.scores[0] == 1 && G.score == 2, "host: own delivery failed");
+    UNTIL(G.other.held == 10, "host: the guest did not pick up item 10");
+    UNTIL(!G.other.here, "host: the guest did not leave");
+    CHECK(G.items[10].state == ITEM_GROUND && G.other.held == -1, "host: what the guest carried did not stay behind");
+    CHECK(G.items[9].state == ITEM_GROUND && G.items[9].where == -1 && hypotf(G.items[9].x - 20, G.items[9].z - 60) < 0.01f, "host: the guest's dropped item is not where they dropped it");
+    CHECK(MultiStatus() == MULTI_HOSTING, "host: stopped hosting when the guest left");
+    MultiLeave();
+    printf("nettest host OK\n");
+    return 0;
+}
+
+static int NetTestJoin(void) {
+    GameInit(1);
+    /* the host announces itself on the network; where the network carries that, join by what was heard */
+    char address[48] = "127.0.0.1";
+    NetLook(true);
+    for (int k = 0; k < 500 && NetFound() == 0; k++) { NetNap(5); testNow += 0.005; NetPoll(testNow); }
+    if (NetFound() > 0) snprintf(address, sizeof(address), "%s", NetFoundAddress(0));
+    printf("nettest join: %s\n", NetFound() > 0 ? TextFormat("heard \"%s\" announce itself at %s", NetFoundName(0), address) : "no announcement heard, joining 127.0.0.1");
+    NetLook(false);
+    for (int tries = 0; tries < 40 && MultiStatus() != MULTI_JOINED; tries++) {     /* the host may still be starting up */
+        MultiJoin(address);
+        for (int k = 0; k < 50 && MultiStatus() == MULTI_JOINING; k++) TestStep();
+    }
+    CHECK(MultiStatus() == MULTI_JOINED && G.fresh && SEAT == 1, "guest: could not join");
+    UNTIL(G.other.here && G.other.held == 7 && G.items[7].state == ITEM_HELD, "guest: does not see what the host carries");
+    CHECK(G.player.x == GameStartX() && G.player.held == -1 && G.score == 0, "guest: did not start afresh");
+    /* asking for what the host already holds gets nothing */
+    MultiAsk(ASK_USE, (Target){ TARGET_ITEM, 7 });
+    CHECK(MultiBusy(), "guest: asking is not waited for");
+    UNTIL(!MultiBusy(), "guest: the host did not answer");
+    CHECK(G.player.held == -1 && G.other.held == 7, "guest: was given what the host carries");
+    /* fetch item 4 and take it to its owner */
+    GoToItem(4);
+    Target t = GameFindTarget();
+    CHECK(t.type == TARGET_ITEM && t.index == 4, "guest: item 4 not targetable");
+    MultiAsk(ASK_USE, t);
+    UNTIL(!MultiBusy() && G.player.held == 4, "guest: could not pick up item 4");
+    CHECK(G.items[4].state == ITEM_HELD, "guest: item 4 is carried and yet lies about");
+    CHECK(StandNear(G.npcs[4].x, G.npcs[4].z, NPC_REACH), "guest: cannot stand near npc 4");
+    t = GameFindTarget();
+    CHECK(t.type == TARGET_NPC && t.index == 4, "guest: npc 4 not targetable");
+    MultiAsk(ASK_USE, t);
+    UNTIL(G.rhyme == 4, "guest: delivery did not bring up the rhyme");
+    CHECK(G.npcs[4].done && G.scores[1] == 1 && G.player.held == -1 && G.npcs[4].bubble == BUBBLE_THANKS, "guest: delivery not scored");
+    UNTIL(G.heard == 2, "guest: did not hear of the host's delivery");
+    CHECK(G.scores[0] == 1 && G.score == 2 && G.npcs[2].done && G.items[2].state == ITEM_DELIVERED, "guest: the host's delivery is not in the score");
+    /* pick up item 9, carry it off and put it down */
+    GoToItem(9);
+    MultiAsk(ASK_USE, GameFindTarget());
+    UNTIL(G.player.held == 9, "guest: could not pick up item 9");
+    G.inside = -1; G.roof = false; G.player.x = 20; G.player.z = 60;
+    MultiAsk(ASK_DROP, (Target){ TARGET_NONE, -1 });
+    UNTIL(G.player.held == -1 && G.items[9].state == ITEM_GROUND, "guest: could not drop item 9");
+    CHECK(G.items[9].where == -1 && hypotf(G.items[9].x - 20, G.items[9].z - 60) < 0.01f, "guest: item 9 was not dropped where the guest stands");
+    /* and walk out carrying item 10: the host must find it lying where the guest was */
+    GoToItem(10);
+    MultiAsk(ASK_USE, GameFindTarget());
+    UNTIL(G.player.held == 10, "guest: could not pick up item 10");
+    MultiLeave();
+    printf("nettest join OK\n");
+    return 0;
+}
+
 /* make sure the GPU has really finished, by reading a pixel back */
 static void glFinishCompat(void) {
     unsigned char *px = rlReadScreenPixels(1, 1);
@@ -724,6 +1029,7 @@ static Sound MakeHonk(void) {
 
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--selftest") == 0) return SelfTest();
+    if (argc > 2 && strcmp(argv[1], "--nettest") == 0) return strcmp(argv[2], "host") == 0 ? NetTestHost() : NetTestJoin();
     /* --dump dir: write the generated scene's parts to text files, for checking against a reference */
     if (argc > 2 && strcmp(argv[1], "--dump") == 0) { SceneGenerate(argv[2]); return 0; }
     /* --wav who out.wav: play a character's tune (0-17) into a file, or a tune written out as in rhymes.c */
@@ -772,6 +1078,15 @@ int main(int argc, char **argv) {
         if (strncmp(mode, "fly", 3) == 0) G.intro = atoi(mode + 3) / 100.0f;      /* fly40: 40% of the way through the opening flight */
         if (strcmp(mode, "roof") == 0) G.roof = true;                   /* x and z are a place on the castle roof */
         if (strncmp(mode, "in", 2) == 0) G.inside = atoi(mode + 2);     /* in3: x and z are then room coordinates of building 3 */
+        if (strcmp(mode, "title") == 0) { at = AT_TITLE; G.intro = 0; }
+        if (strcmp(mode, "join") == 0) { at = AT_JOIN; G.intro = 0; }
+        if (strncmp(mode, "two", 3) == 0) {                             /* a friend beside the player; two1: seen from the friend's machine */
+            SEAT = atoi(mode + 3);
+            G.other = (Other){ .here = true, .x = G.player.x + 3.5f, .z = G.player.z - 2, .facing = G.player.facing + 0.6f, .held = 5, .place = -1 };
+            G.items[5].state = ITEM_HELD;
+            G.scores[SEAT] = 2; G.scores[1 - SEAT] = 1; G.score = 3;
+            Toast("Your friend returned the pumpkin to Peter");
+        }
         showMap = strcmp(mode, "map") == 0;
         showList = strcmp(mode, "list") == 0;
         confirmRestart = strcmp(mode, "confirm") == 0;
@@ -833,10 +1148,8 @@ int main(int argc, char **argv) {
     }
     if (startFull) ToggleFull();
     InitAudioDevice();
-    Sound honk = MakeHonk();
-    G.intro = 0;                           /* arrive by goose */
-    PlaySound(honk);
-    DisableCursor();
+    honk = MakeHonk();
+    ToTitle("");
     int frames = 0;
     double since = GetTime();
     while (!WindowShouldClose()) {
@@ -846,12 +1159,30 @@ int main(int argc, char **argv) {
             if (frames / (GetTime() - since) > hz * 1.3) { SetTargetFPS(hz); vsyncPaces = false; }
             frames = 0; since = GetTime();
         }
+        MultiUpdate(dt, GetTime());                /* hear the other machine first: it may change everything */
+        MultiState multi = MultiStatus();
+        if (multi == MULTI_LOST) {
+            if (at == AT_PLAY) ToTitle("The game you joined has ended.");
+            else { snprintf(note, sizeof(note), "Could not reach a game at %s.", joinTo); MultiLeave(); joinTo[0] = 0; }
+        } else if (multi == MULTI_JOINED && at != AT_PLAY) EnterPlay();
+        if (at != AT_PLAY) { MenuInput(); RenderFrame(dt); continue; }
+
+        if (G.fresh) { G.fresh = false; ResetView(); }     /* the host has dealt a new game */
+        if (G.other.here != otherWas) {
+            otherWas = G.other.here;
+            Toast(otherWas ? "A friend has joined your game" : "Your friend has left the game");
+        }
+        if (G.heard >= 0) { Toast(TextFormat("Your friend returned the %s to %s", ITEM_NAMES[G.heard], G.npcs[G.heard].name)); G.heard = -1; }
+        if (toastTime > 0) toastTime -= dt;
         HandleInput(dt);
-        if (!confirmRestart && card < 0) GameUpdate(dt);
+        if (at != AT_PLAY) continue;               /* left for the title screen */
+        /* alone, the game waits while a rhyme or a question is up; shared, the valley cannot stop for one player */
+        if (SEAT == 1 || G.other.here || (!confirmRestart && card < 0)) GameUpdate(dt);
         if (G.honk) { PlaySound(honk); G.honk = false; }
         if (G.rhyme >= 0) { OpenCard(G.rhyme); G.rhyme = -1; }
         RenderFrame(dt);
     }
+    MultiLeave();
     for (int i = 0; i < NUM_QUESTS; i++) UnloadRenderTexture(icons[i]);
     for (int i = 0; i < NUM_QUESTS; i++) if (tuneMade[i]) UnloadSound(tunes[i]);
     UnloadSound(honk);

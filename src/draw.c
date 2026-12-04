@@ -332,7 +332,9 @@ static void DrawGoose(const Goose *g) {
     rlPopMatrix();
 }
 
-/* the opening flight: the same goose, with the player on its back */
+static void DrawPlayerBody(int seat, bool holding, float walk);
+
+/* the opening flight: the same goose, with the player on its back (and the other player behind, if there is one) */
 static void DrawIntro(float t) {
     Vector3 p;
     float h, u = G.intro, air = fminf(1.0f, fmaxf(0.0f, (0.965f - u) / 0.03f));
@@ -347,13 +349,16 @@ static void DrawIntro(float t) {
     GooseBody(sinf(t * 9), air, sinf(t * 7.5f));
     rlTranslatef(0, 1.05f, -0.1f);                                              /* the rider, legs tucked into the feathers */
     rlScalef(ACTOR_SCALE / big, ACTOR_SCALE / big, ACTOR_SCALE / big);
-    DrawPerson(RGB(250, 250, 250), RGB(200, 45, 45), HAT_CAP, false, 0.95f, 0, true);
-    Box(0, 0.86f, -0.2f, 0.4f, 0.45f, 0.16f, RGB(60, 120, 90));
+    DrawPlayerBody(SEAT, true, 0);
+    if (G.other.here) {
+        rlTranslatef(0, 0.02f, -0.62f);
+        DrawPlayerBody(1 - SEAT, true, 0);
+    }
     rlPopMatrix();
 }
 
 /* Shapes that never change are recorded once and then drawn as a mesh (render.c): slots 0-17 are
-   the characters, 18-35 the items, 36 and 37 the player standing still with and without a load. */
+   the characters, 18-35 the items, 36-39 the two players standing still with and without a load. */
 static void DrawNpcBody(const Npc *n) {
     if (n->kind == KIND_PAIR) {
         rlPushMatrix(); rlTranslatef(-0.6f, 0, 0);
@@ -370,9 +375,42 @@ static void DrawItemCached(int id) {
     if (RenderBakeBegin(NUM_QUESTS + id)) { DrawItemModel(id); RenderBakeEnd(); }
     if (!RenderBaked(NUM_QUESTS + id)) DrawItemModel(id);
 }
-static void DrawPlayerBody(bool holding, float walk) {
-    DrawPerson(RGB(250, 250, 250), RGB(200, 45, 45), HAT_CAP, false, 0.95f, walk, holding);
-    Box(0, 0.86f, -0.2f, 0.4f, 0.45f, 0.16f, RGB(60, 120, 90));       /* backpack */
+/* seat 0 (playing alone, or hosting) wears the red cap; whoever joins wears a blue one */
+static void DrawPlayerBody(int seat, bool holding, float walk) {
+    if (seat == 0) DrawPerson(RGB(250, 250, 250), RGB(200, 45, 45), HAT_CAP, false, 0.95f, walk, holding);
+    else DrawPerson(RGB(250, 214, 90), RGB(45, 95, 200), HAT_CAP, false, 0.95f, walk, holding);
+    Box(0, 0.86f, -0.2f, 0.4f, 0.45f, 0.16f, seat == 0 ? RGB(60, 120, 90) : RGB(150, 80, 50));       /* backpack */
+}
+
+/* either player: standing at the origin of the current matrix, with what they carry */
+static void DrawPlayerAs(int seat, int held, bool moving, float walk) {
+    rlScalef(ACTOR_SCALE, ACTOR_SCALE, ACTOR_SCALE);
+    if (moving) DrawPlayerBody(seat, held >= 0, walk);                /* the legs and arms swing: built afresh */
+    else {
+        int slot = 2 * NUM_QUESTS + 2 * seat + (held >= 0);
+        if (RenderBakeBegin(slot)) { DrawPlayerBody(seat, held >= 0, 0); RenderBakeEnd(); }
+        if (!RenderBaked(slot)) DrawPlayerBody(seat, held >= 0, 0);
+    }
+    if (held >= 0) {
+        rlPushMatrix();
+        rlTranslatef(0, 0.9f, 0.62f);
+        rlScalef(0.8f, 0.8f, 0.8f);
+        DrawItemCached(held);
+        rlPopMatrix();
+    }
+}
+
+/* the player at the other machine, where they stand in this player's view */
+static void DrawOther(void) {
+    const Other *o = &G.other;
+    float y = GameOtherY();
+    if (!RenderSees(o->x, y + 2, o->z, 6)) return;
+    Cyl(o->x, y + 0.08f, o->z, 1.05f, 1.05f, 0.02f, (Color){ 20, 40, 20, 70 });
+    rlPushMatrix();
+    rlTranslatef(o->x, y, o->z);
+    rlRotatef(o->facing * RAD2DEG, 0, 1, 0);
+    DrawPlayerAs(1 - SEAT, o->held, o->moving, o->walkPhase);
+    rlPopMatrix();
 }
 
 void DrawActors(float t) {
@@ -424,6 +462,7 @@ void DrawActors(float t) {
     if (G.intro < 1) { DrawIntro(t); return; }
     if (G.inside < 0) DrawGoose(&G.goose);
 
+    if (GameSeesOther()) DrawOther();
     GroundShadow(G.player.x, G.player.z, 1.05f);
     DrawPlayer();
 }
@@ -434,19 +473,6 @@ void DrawPlayer(void) {
     rlPushMatrix();
     rlTranslatef(p->x, GroundHeight(p->x, p->z), p->z);
     rlRotatef(p->facing * RAD2DEG, 0, 1, 0);
-    rlScalef(ACTOR_SCALE, ACTOR_SCALE, ACTOR_SCALE);
-    if (p->moving) DrawPlayerBody(p->held >= 0, p->walkPhase);        /* the legs and arms swing: built afresh */
-    else {
-        int slot = 2 * NUM_QUESTS + (p->held >= 0);
-        if (RenderBakeBegin(slot)) { DrawPlayerBody(p->held >= 0, 0); RenderBakeEnd(); }
-        if (!RenderBaked(slot)) DrawPlayerBody(p->held >= 0, 0);
-    }
-    if (p->held >= 0) {
-        rlPushMatrix();
-        rlTranslatef(0, 0.9f, 0.62f);
-        rlScalef(0.8f, 0.8f, 0.8f);
-        DrawItemCached(p->held);
-        rlPopMatrix();
-    }
+    DrawPlayerAs(SEAT, p->held, p->moving, p->walkPhase);
     rlPopMatrix();
 }

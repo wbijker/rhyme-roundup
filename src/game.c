@@ -3,6 +3,8 @@
 #include <string.h>
 
 Game G;
+int SEAT = 0;
+unsigned GAMES = 0;
 
 const char *ITEM_NAMES[NUM_QUESTS] = {
     "bowl", "tart", "ladder", "pail", "soup pot", "pumpkin",
@@ -72,6 +74,17 @@ static float SolidDist(const Solid *o, float x, float z, float *nx, float *nz) {
 }
 
 int GamePlace(void) { return G.inside >= 0 ? G.inside : G.roof ? WHERE_ROOF : -1; }
+float GameStartX(void) { return START_X + SEAT * 3.0f; }
+float GameOtherY(void) {
+    const Other *o = &G.other;
+    if (o->place == WHERE_ROOF) return WorldRoofY();
+    return o->place >= 0 ? WorldRoomFloor(o->place, o->x, o->z) : (float)WorldH(o->x, o->z);
+}
+/* indoors only whoever shares the room is seen; from outdoors, someone up on the castle roof is part of the view */
+bool GameSeesOther(void) {
+    if (!G.other.here) return false;
+    return G.inside >= 0 ? G.other.place == G.inside : G.other.place < 0 || G.other.place == WHERE_ROOF;
+}
 
 /* on the castle roof: the three towers that stand on it, and the parapet around it */
 static const Solid ROOF_SOLIDS[3] = {
@@ -149,7 +162,10 @@ void GameInit(unsigned seed) {
     memset(&G, 0, sizeof(G));
     memcpy(G.npcs, NPC_TABLE, sizeof(NPC_TABLE));
     G.inside = -1;
-    G.rhyme = -1;
+    G.rhyme = G.heard = -1;
+    G.other.held = -1;
+    G.other.place = -1;
+    GAMES++;
 
     /* shuffle items over the hiding spots (outdoors, one in every building, one on the castle roof), each away from its owner */
     rngState = seed ? seed : 1;
@@ -174,7 +190,7 @@ void GameInit(unsigned seed) {
     }
 
     /* start in the middle of the southern edge, by the river, looking north up the valley */
-    G.player = (Player){ .x = START_X, .z = START_Z, .facing = PI, .held = -1 };
+    G.player = (Player){ .x = GameStartX(), .z = START_Z, .facing = PI, .held = -1 };
     G.goose = (Goose){ .x = 14, .z = 128, .tx = 14, .tz = 128, .wait = 1 };
     G.intro = 1;                          /* no opening flight unless whoever runs the game asks for one */
 }
@@ -203,7 +219,7 @@ void GameEndIntro(void) {
     float h;
     GameIntroPose(1, &p, &h);
     G.intro = 1;
-    G.player.x = START_X; G.player.z = START_Z; G.player.facing = PI;
+    G.player.x = GameStartX(); G.player.z = START_Z; G.player.facing = PI;
     G.goose = (Goose){ .x = p.x, .z = p.z, .tx = p.x, .tz = p.z, .facing = h, .wait = 2.5f };
 }
 
@@ -275,39 +291,55 @@ Target GameFindTarget(void) {
     return best;
 }
 
-void GameAction(void) {
-    if (G.won) return;
-    Target t = GameFindTarget();
-    Player *p = &G.player;
+/* What a player does on reaching a target. The player at this machine, or (other) the one playing
+   along from another machine, whose target that machine worked out. */
+void GameActAs(bool other, Target t) {
+    if (G.won || t.index < 0 || t.index >= NUM_QUESTS) return;
+    int *held = other ? &G.other.held : &G.player.held;
     if (t.type == TARGET_ITEM) {
-        int old = p->held;
-        if (old >= 0) G.items[old] = (Item){ G.items[t.index].x, G.items[t.index].z, ITEM_GROUND, GamePlace() };   /* one thing at a time: swap */
-        G.items[t.index].state = ITEM_HELD;
-        p->held = t.index;
+        Item *it = &G.items[t.index];
+        if (it->state != ITEM_GROUND) return;              /* the other player got to it first */
+        if (other && it->where != G.other.place) return;
+        if (*held >= 0) G.items[*held] = (Item){ it->x, it->z, ITEM_GROUND, it->where };   /* one thing at a time: swap */
+        it->state = ITEM_HELD;
+        *held = t.index;
     } else if (t.type == TARGET_NPC) {
         Npc *n = &G.npcs[t.index];
         n->bubbleTimer = 4.0f;
         if (n->done) {
             n->bubble = BUBBLE_THANKS;
-        } else if (p->held == t.index) {
-            G.items[p->held].state = ITEM_DELIVERED;
-            p->held = -1;
+        } else if (*held == t.index) {
+            G.items[*held].state = ITEM_DELIVERED;
+            *held = -1;
             n->done = true;
+            n->by = (other ? 1 - SEAT : SEAT) + 1;
             n->bubble = BUBBLE_THANKS;
-            G.rhyme = t.index;                     /* and their rhyme is told */
+            if (other) G.heard = t.index;
+            else G.rhyme = t.index;                    /* and their rhyme is told */
             G.score++;
+            G.scores[n->by - 1]++;
             if (G.score == NUM_QUESTS) G.won = true;
         } else {
-            n->bubble = (p->held >= 0) ? BUBBLE_NO : BUBBLE_WANT;
+            n->bubble = (*held >= 0) ? BUBBLE_NO : BUBBLE_WANT;
         }
     }
 }
+void GameAction(void) { GameActAs(false, GameFindTarget()); }
 
-void GameDrop(void) {
-    Player *p = &G.player;
-    if (p->held < 0 || G.won) return;
-    G.items[p->held] = (Item){ p->x, p->z, ITEM_GROUND, GamePlace() };
-    p->held = -1;
+void GameDropAs(bool other) {
+    int *held = other ? &G.other.held : &G.player.held;
+    if (*held < 0 || G.won) return;
+    if (other) G.items[*held] = (Item){ G.other.nx, G.other.nz, ITEM_GROUND, G.other.place };
+    else G.items[*held] = (Item){ G.player.x, G.player.z, ITEM_GROUND, GamePlace() };
+    *held = -1;
+}
+void GameDrop(void) { GameDropAs(false); }
+
+void GameOtherGone(void) {
+    Other *o = &G.other;
+    if (o->held >= 0 && G.items[o->held].state == ITEM_HELD) G.items[o->held] = (Item){ o->nx, o->nz, ITEM_GROUND, o->place };
+    o->held = -1;
+    o->here = false;
 }
 
 /* Doors swing open as the player comes up to them; walking into an open doorway leads inside, and
@@ -350,8 +382,13 @@ static void UpdateDoors(float dt) {
         const Building *b = &BUILDINGS[i];
         float dx = p->x - b->doorX, dz = p->z - b->doorZ;
         float out = dx * sinf(b->face) + dz * cosf(b->face), side = dx * cosf(b->face) - dz * sinf(b->face);
-        bool near = out > -1 && out < 9 && fabsf(side) < 6;
-        G.doorOpen[i] += ((near ? 1.0f : 0.0f) - G.doorOpen[i]) * fminf(1.0f, dt * 5.0f);
+        bool near = out > -1 && out < 9 && fabsf(side) < 6, open = near;
+        if (G.other.here && G.other.place < 0) {           /* the other player opens doors too */
+            float ox = G.other.x - b->doorX, oz = G.other.z - b->doorZ;
+            float oout = ox * sinf(b->face) + oz * cosf(b->face), oside = ox * cosf(b->face) - oz * sinf(b->face);
+            open = open || (oout > -1 && oout < 9 && fabsf(oside) < 6);
+        }
+        G.doorOpen[i] += ((open ? 1.0f : 0.0f) - G.doorOpen[i]) * fminf(1.0f, dt * 5.0f);
         if (near && out < 2.3f && fabsf(side) < fmaxf(b->doorW / 2, 1.3f) && G.doorOpen[i] > 0.55f) {
             G.inside = i;
             p->x = 0;
@@ -363,13 +400,15 @@ static void UpdateDoors(float dt) {
 }
 
 /* the goose waddles from place to place in its meadow, and honks when the player bumps into it */
-static void UpdateGoose(float dt) {
+static void GooseOutdoors(float dt, bool playerOut) {
     Goose *g = &G.goose;
     if (g->cool > 0) g->cool -= dt;
-    if (G.inside >= 0) return;
-    float px = G.player.x - g->x, pz = G.player.z - g->z;
-    if (hypotf(px, pz) < PLAYER_R + 0.9f * GOOSE_SIZE && g->cool <= 0) {
+    for (int who = 0; who < 2; who++) {
+        if (who == 0 ? !playerOut : !G.other.here || G.other.place >= 0) continue;           /* indoors or up on the roof */
+        float px = (who == 0 ? G.player.x : G.other.nx) - g->x, pz = (who == 0 ? G.player.z : G.other.nz) - g->z;
+        if (hypotf(px, pz) >= PLAYER_R + 0.9f * GOOSE_SIZE || g->cool > 0) continue;
         G.honk = true;
+        G.honks++;
         g->cool = 1.3f;
         g->wait = 0;
         GooseTarget();
@@ -389,6 +428,15 @@ static void UpdateGoose(float dt) {
     g->phase += dt * speed * 0.9f;
 }
 
+static void UpdateGoose(float dt) {
+    int inside = G.inside;
+    bool roof = G.roof;
+    if (inside >= 0 && !G.other.here) { if (G.goose.cool > 0) G.goose.cool -= dt; return; }     /* nobody is out there to see it */
+    G.inside = -1; G.roof = false;                         /* what blocks the goose's way is the valley, wherever the player is */
+    GooseOutdoors(dt, inside < 0 && !roof);
+    G.inside = inside; G.roof = roof;
+}
+
 void GameUpdate(float dt) {
     if (G.intro < 1) {                    /* nothing else happens until the goose has landed */
         Vector3 p;
@@ -399,6 +447,7 @@ void GameUpdate(float dt) {
         if (G.intro >= 1) { GameEndIntro(); G.honk = true; }
         return;
     }
+    if (SEAT == 1) { UpdateDoors(dt); return; }            /* joined: the clock, the bubbles and the goose are the host's */
     if (!G.won) G.time += dt;
     for (int i = 0; i < NUM_QUESTS; i++) {
         if (G.npcs[i].bubbleTimer > 0) {

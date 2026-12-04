@@ -12,19 +12,55 @@ The map, layout, models and name are original; nothing is taken from any existin
   back, and the camera stays behind the player's back. Hold Shift to run.
 - Moving the mouse sideways turns the player, like the left and right keys. While the player stands
   still, moving it up and down tilts the view; walking brings it back level.
-- The game starts fullscreen (`--windowed` starts it in a window).
+- The game starts fullscreen (`--windowed` starts it in a window), on a title screen: play
+  alone, create a game for two, or join a friend's game.
 - Coming within reach of an item or character triggers the action once; step away and
   return to repeat:
   - near a lost item: pick it up (swaps with whatever you carry — one item at a time);
   - near a character: they show a picture bubble of what they want; if you carry
     it, they take it and you score 1.
 - Q drops the carried item. Tab shows the map, I the item checklist.
-- 18 deliveries ends the game. R restarts with a new shuffle.
+- 18 deliveries ends the game. R restarts with a new shuffle (or, from the question it asks,
+  T goes back to the title screen).
 - Characters never speak; they ask with pictures. Giving one back their thing brings up a card
   with their rhyme while its tune plays on a music box; the game waits until a key or click
   puts the card away. The verses are traditional, the tunes the traditional ones as printed in
   old nursery-rhyme song books, written out note by note in `src/rhymes.c` and played from
   scratch (`./rhyme --wav 3 out.wav` writes one to a file to listen to).
+
+## Two players
+
+Two machines, one valley, played together: the 18 deliveries are shared, and each player's
+own count is shown beside the other's.
+
+- **Create / join.** One machine creates the game and is its *host*; the other joins it. The
+  host starts playing at once and stays open to a guest for as long as its game runs, so a
+  guest can arrive late, leave, and come back. The game is for two: a third is turned away.
+- **Who decides what.** The host makes the rules: where each thing lies, who carries what,
+  who has their thing back, the bubbles, the clock, the goose, the opening flight. Each
+  machine moves its own player (walking, doors, rooms, the roof) and tells the other where
+  they are 30 times a second. The guest never picks up, drops or hands over by itself: it
+  *asks* the host, which does it and answers in the next picture of the world it sends
+  (also 30 a second, about 700 bytes, and complete: nothing depends on an earlier one). Two
+  players reaching for the same thing therefore cannot both get it; the later one gets nothing.
+- **Acting once.** Alone, coming within reach of something uses it once. With two, things
+  also come into reach because the other player put them there, so then only *walking* up
+  to a thing uses it; otherwise two players standing together would swap things for ever.
+  A guest waits for the host's answer before asking again, and takes the answer as what it
+  "last acted on", so a swapped-out thing is not swapped straight back.
+- **Seeing each other.** The other player is drawn where they were last heard to be, gliding
+  between updates; in a room only if they share it, on the map as an orange dot. Players do
+  not block each other. Doors open for either. The goose honks at either, and both hear it.
+- **Rhymes.** The card and tune go to whoever made the delivery; the other reads a line of
+  news. Alone, the game waits while a card or the restart question is up; shared, it cannot.
+- **Starting over, leaving.** The host's R deals a new game for both. The guest's R leaves.
+  A guest who leaves (or whose connection drops) leaves what they carried where they stood.
+  When the host goes, the guest is returned to the title screen.
+- **The wire** (`src/net.c`): TCP on port 27182, small typed packets, non-blocking, no
+  threads. The host also announces itself once a second by UDP broadcast on the same port
+  until someone joins; the join screen lists what it hears, and takes a typed address for
+  anything broadcast does not reach (another network, the internet through a forwarded port).
+  There is no relay or lobby server: the two machines talk directly.
 
 ## Characters and what they lost
 
@@ -108,7 +144,13 @@ reached through the gates.
   are recorded once into a mesh instead of being rebuilt every frame.
 - `src/draw.c` — items and characters, drawn in immediate mode.
 - `src/rhymes.c` — each character's verse and tune, and the music box that plays the tunes.
-- `src/main.c` — window, camera, input, HUD, picture bubbles, map.
+- `src/net.c`, `src/net.h` — the wire between two machines: hosting, joining, finding hosts
+  on the local network, packets. Knows nothing of the game and does not include raylib (on
+  Windows its names collide with the socket headers).
+- `src/multi.c` — two players: what the host and the guest tell each other, and what each
+  does with it. `./rhyme --nettest host` beside `./rhyme --nettest join` (run by `make test`)
+  plays a scripted game between two programs.
+- `src/main.c` — window, camera, input, title and join screens, HUD, picture bubbles, map.
 
 ## Art
 
