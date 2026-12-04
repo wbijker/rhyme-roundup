@@ -668,6 +668,7 @@ static void RenderFrame(float dt) {
     BeginDrawing();
     ClearBackground((Color){ 22, 18, 26, 255 });
     rlSetClipPlanes(0.5, 4000.0);                    /* the mountains and clouds are far away */
+    RenderViewBegin();
     BeginMode3D(cam);
     RenderSetView(cam);
     rlDisableBackfaceCulling();
@@ -696,6 +697,7 @@ static void RenderFrame(float dt) {
     }
     EndMode3D();
     rlEnableBackfaceCulling();
+    RenderViewEnd();
     if (fade > 0) DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), (Color){ 0, 0, 0, (unsigned char)(fminf(fade, 1) * 255) });
     BeginMode2D((Camera2D){ .zoom = UiScale() });
     if (at == AT_PLAY) DrawHud(cam);
@@ -1106,7 +1108,10 @@ int main(int argc, char **argv) {
     if (bench) {
         static const float AT[5][3] = { { 0, 144, 0 }, { 0, 20, 0 }, { 180, 40, 10 }, { -150, -20, -90 }, { 0, -90, 180 } };
         if (argc > 2) { ToggleFull(); for (int i = 0; i < 20; i++) RenderFrame(-1); }
-        printf("window %dx%d, drawn at %dx%d\n", GetScreenWidth(), GetScreenHeight(), GetRenderWidth(), GetRenderHeight());
+        int vw, vh;
+        RenderFrame(-1);
+        RenderViewSize(&vw, &vh);
+        printf("window %dx%d, screen %dx%d, 3D drawn at %dx%d\n", GetScreenWidth(), GetScreenHeight(), GetRenderWidth(), GetRenderHeight(), vw, vh);
         for (int k = 0; k < 5; k++) {
             G.player.x = AT[k][0]; G.player.z = AT[k][1]; G.player.facing = PI - AT[k][2] * DEG2RAD;
             for (int i = 0; i < 10; i++) RenderFrame(-1);

@@ -302,6 +302,9 @@ bool  RenderSees(float x, float y, float z, float r);         /* could a ball of
 void  RenderFade(Vector3 eye, float dt);                      /* works out which objects hide the player; dt < 0 fades at once */
 void  RenderFaded(void);                                      /* draws those objects, see-through; after the actors */
 void  RenderSilhouette(bool on);                              /* while on, what is drawn shows only where it is hidden, as a flat outline */
+void  RenderViewBegin(void);                                /* around BeginMode3D .. EndMode3D: on a very large screen the 3D picture is drawn smaller and stretched */
+void  RenderViewEnd(void);
+void  RenderViewSize(int *w, int *h);                         /* the size the 3D picture was last drawn at */
 void  RenderTranslucent(float t);                             /* smoke and the river, after everything solid */
 
 #endif

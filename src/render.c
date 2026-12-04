@@ -629,7 +629,9 @@ static void BakeUnload(void) {
     if (bakeBatchReady) { rlUnloadRenderBatch(bakeBatch); bakeBatchReady = false; }
 }
 
+static void ViewFree(void);
 void RenderUnload(void) {
+    ViewFree();
     if (loaded) {
         UnloadChunks(&terrain); UnloadChunks(&scenery); UnloadChunks(&grass); UnloadMesh(water); UnloadMesh(stars); UnloadMesh(dome);
         for (int i = 0; i < NUM_CLOUDS; i++) UnloadMesh(cloud[i]);
@@ -884,6 +886,84 @@ void RenderTranslucent(float t) {
 /* ---------- what the camera can see ---------- */
 /* A cone around the view, wide enough to hold the whole picture: cheap, and never says no to
    something that is on screen. Used to skip drawing people and smoke that are out of sight. */
+/* ---------- the 3D picture, at a size the graphics card can keep up with ----------
+   Every pixel of the valley costs lighting and shadow lookups, and a 5K screen has 14.7 million of
+   them. Past VIEW_MAX_PIXELS the 3D picture is drawn smaller, still antialiased, into a picture of
+   its own and stretched over the window; the HUD is drawn over that at the screen's full sharpness. */
+#define VIEW_MAX_PIXELS 5760000.0                   /* 3200 x 1800 */
+static unsigned viewFbo, viewColour, viewDepth, viewFlatFbo, viewFlatTex;
+static int viewW, viewH;
+static bool viewOn, viewBroken;
+
+static void ViewFree(void) {
+    if (viewFbo) { glDeleteFramebuffers(1, &viewFbo); glDeleteFramebuffers(1, &viewFlatFbo); }
+    if (viewColour) { glDeleteRenderbuffers(1, &viewColour); glDeleteRenderbuffers(1, &viewDepth); glDeleteTextures(1, &viewFlatTex); }
+    viewFbo = viewFlatFbo = viewColour = viewDepth = viewFlatTex = 0;
+    viewW = viewH = 0;
+}
+static bool ViewMake(int w, int h) {
+    ViewFree();
+    glGenFramebuffers(1, &viewFbo); glGenFramebuffers(1, &viewFlatFbo);
+    glGenRenderbuffers(1, &viewColour); glGenRenderbuffers(1, &viewDepth); glGenTextures(1, &viewFlatTex);
+    glBindRenderbuffer(GL_RENDERBUFFER, viewColour);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGB8, w, h);
+    glBindRenderbuffer(GL_RENDERBUFFER, viewDepth);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, w, h);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, viewFbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, viewColour);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, viewDepth);
+    bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    /* the samples of each pixel are blended into this plain picture, which is what gets stretched */
+    rlActiveTextureSlot(0);
+    glBindTexture(GL_TEXTURE_2D, viewFlatTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, viewFlatFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, viewFlatTex, 0);
+    ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!ok) { ViewFree(); viewBroken = true; return false; }
+    viewW = w; viewH = h;
+    return true;
+}
+
+/* Around BeginMode3D .. EndMode3D. On a screen small enough nothing happens and the picture goes
+   straight to the window, as before. */
+void RenderViewBegin(void) {
+    int fw = GetRenderWidth(), fh = GetRenderHeight();
+    double pixels = (double)fw * fh;
+    viewOn = false;
+    if (viewBroken || pixels <= VIEW_MAX_PIXELS) { if (viewFbo) ViewFree(); return; }
+    double k = sqrt(VIEW_MAX_PIXELS / pixels);
+    int w = (int)(fw * k + .5), h = (int)(fh * k + .5);
+    if ((w != viewW || h != viewH) && !ViewMake(w, h)) return;
+    rlDrawRenderBatchActive();
+    glBindFramebuffer(GL_FRAMEBUFFER, viewFbo);
+    glViewport(0, 0, viewW, viewH);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    viewOn = true;
+}
+void RenderViewEnd(void) {
+    if (!viewOn) return;
+    viewOn = false;
+    rlDrawRenderBatchActive();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, viewFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, viewFlatFbo);
+    glBlitFramebuffer(0, 0, viewW, viewH, 0, 0, viewW, viewH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, GetRenderWidth(), GetRenderHeight());
+    Texture2D flat = { viewFlatTex, viewW, viewH, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8 };
+    DrawTexturePro(flat, (Rectangle){ 0, 0, (float)viewW, -(float)viewH },
+                   (Rectangle){ 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() }, (Vector2){ 0, 0 }, 0, WHITE);
+    rlDrawRenderBatchActive();
+}
+void RenderViewSize(int *w, int *h) { *w = viewW ? viewW : GetRenderWidth(); *h = viewH ? viewH : GetRenderHeight(); }
+
 static Vector3 viewPos, viewDir;
 static float viewTan = -1;                          /* < 0: no view set, everything counts as seen */
 
