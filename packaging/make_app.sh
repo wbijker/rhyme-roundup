@@ -21,7 +21,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ICONSET"
 # The release binary is built here rather than taken from ./rhyme, which only targets the macOS it
 # was built on.
 RAYLIB=vendor/raylib/src
-SRC="src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c"
+SRC="src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c src/rhymes.c"
 FRAMEWORKS="-framework Cocoa -framework IOKit -framework CoreVideo -framework OpenGL -framework CoreAudio -framework AudioToolbox"
 RLFLAGS="-O2 -std=c99 -w -D_GNU_SOURCE -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -fno-strict-aliasing -I$RAYLIB -I$RAYLIB/external/glfw/include"
 

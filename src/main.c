@@ -32,6 +32,12 @@ static void ToggleFull(void) {
 static float camElev = CAM_ELEV, camDist = 16.0f;
 static float lookYaw = 0.0f;                    /* how far the view is swung away from behind the player (--bench turns it) */
 static bool showMap = false, showList = false, confirmRestart = false;
+/* The rhyme card: shown when a character gets their thing back, while their tune plays.
+   The game waits while it is up; any key or a click puts it away. */
+static int card = -1;                           /* whose rhyme is showing, or -1 */
+static float cardTime = 0;                      /* how long it has been up */
+static Sound tunes[NUM_QUESTS];                 /* made the first time each one is needed */
+static bool tuneMade[NUM_QUESTS];
 /* The HUD is laid out for a 720-pixel-high window and scaled with the window, so it stays the
    same size relative to the picture in fullscreen. */
 static float UiScale(void) { return GetScreenHeight() / 720.0f; }
@@ -169,6 +175,68 @@ static void DrawChecklist(void) {
     }
 }
 
+/* a little bobbing eighth note, beside the title while the tune plays */
+static void DrawNote(float x, float y, float s, Color c) {
+    DrawEllipse((int)x, (int)y, s * 0.42f, s * 0.3f, c);
+    DrawLineEx((Vector2){ x + s * 0.36f, y }, (Vector2){ x + s * 0.36f, y - s * 1.3f }, s * 0.13f, c);
+    DrawLineEx((Vector2){ x + s * 0.36f, y - s * 1.3f }, (Vector2){ x + s * 0.85f, y - s * 0.8f }, s * 0.13f, c);
+}
+
+/* The rhyme card: who it is and what they got back at the top, then their verse. */
+static void DrawCard(void) {
+    int sw = UiW(), sh = UiH();
+    const int FONT = 22, LINE = 30, GAP = 14;
+    const char *text = RHYMES[card];
+    char line[160];
+    float textW = 0, textH = 0;
+    for (const char *p = text; ; ) {                    /* measure the verse */
+        const char *e = strchr(p, '\n');
+        int len = e ? (int)(e - p) : (int)strlen(p);
+        if (len >= (int)sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, p, len); line[len] = 0;
+        textW = fmaxf(textW, (float)MeasureText(line, FONT));
+        textH += len ? LINE : GAP;
+        if (!e) break;
+        p = e + 1;
+    }
+    const char *name = G.npcs[card].name;
+    float head = 96, w = fmaxf(textW, MeasureText(name, 34) + 110.0f) + 80, h = head + textH + 64;
+    float x = (sw - w) / 2, y = (sh - h) / 2;
+    float pop = fminf(1, cardTime / 0.25f);
+    pop = 1 - (1 - pop) * (1 - pop);
+    unsigned char a = (unsigned char)(255 * pop);
+    y += (1 - pop) * 30;
+
+    DrawRectangle(0, 0, sw, sh, (Color){ 20, 30, 60, (unsigned char)(120 * pop) });
+    Rectangle box = { x, y, w, h };
+    DrawRectangleRounded(box, 0.06f, 10, (Color){ 252, 245, 226, a });
+    DrawRectangleRoundedLinesEx(box, 0.06f, 10, 4, (Color){ 150, 110, 70, a });
+    DrawIcon(card, x + 24, y + 12, 80);
+    DrawText(name, (int)(x + 116), (int)(y + 32), 34, (Color){ 70, 45, 30, a });
+    if (tuneMade[card] && IsSoundPlaying(tunes[card])) {
+        float t = cardTime * 4, nx = x + 116 + MeasureText(name, 34) + 22;
+        DrawNote(nx, y + 58 + sinf(t) * 4, 16, (Color){ 200, 80, 90, a });
+        DrawNote(nx + 26, y + 48 + sinf(t + 1.6f) * 4, 13, (Color){ 70, 110, 200, a });
+    }
+    DrawLineEx((Vector2){ x + 24, y + head }, (Vector2){ x + w - 24, y + head }, 2, (Color){ 210, 190, 150, a });
+
+    float ty = y + head + 18;
+    for (const char *p = text; ; ) {                    /* the verse, line by line */
+        const char *e = strchr(p, '\n');
+        int len = e ? (int)(e - p) : (int)strlen(p);
+        if (len >= (int)sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, p, len); line[len] = 0;
+        if (len) DrawText(line, (int)(x + 40), (int)ty, FONT, (Color){ 50, 40, 40, a });
+        ty += len ? LINE : GAP;
+        if (!e) break;
+        p = e + 1;
+    }
+    if (cardTime > 0.8f) {
+        const char *k = "Press any key to carry on";
+        DrawText(k, (int)(x + w - 24 - MeasureText(k, 16)), (int)(y + h - 30), 16, (Color){ 140, 120, 100, a });
+    }
+}
+
 static bool showFps = false;               /* F3 */
 
 static void DrawHud(Camera3D cam) {
@@ -235,7 +303,8 @@ static void DrawHud(Camera3D cam) {
         DrawText(d, sw / 2 - MeasureText(d, 20) / 2, (int)box.y + 78, 20, DARKGRAY);
         DrawText(k, sw / 2 - MeasureText(k, 20) / 2, (int)box.y + 126, 20, (Color){ 30, 60, 200, 255 });
     }
-    if (G.won) {
+    if (card >= 0) DrawCard();             /* the last rhyme comes before the cheering */
+    else if (G.won) {
         DrawRectangle(0, 0, sw, sh, (Color){ 20, 30, 60, 150 });
         const char *a = "Everything is back where it belongs!";
         const char *b = TextFormat("All %d returned in %d:%02d  -  press R to play again", NUM_QUESTS, secs / 60, secs % 60);
@@ -284,12 +353,36 @@ static Camera3D MakeCamera(void) {
     return (Camera3D){ pos, target, { 0, 1, 0 }, 55.0f, CAMERA_PERSPECTIVE };
 }
 
+static void CloseCard(void);
+
 static void Restart(void) {
     GameInit((unsigned)time(NULL) ^ (unsigned)(GetTime() * 1000));
     confirmRestart = false;
+    CloseCard();
     lookYaw = 0;
     camElev = CAM_ELEV;
     autoLast = (Target){ TARGET_NONE, -1 };
+}
+
+static void OpenCard(int who) {
+    card = who;
+    cardTime = 0;
+    if (!TUNES[who]) return;
+    if (!tuneMade[who]) {
+        short *pcm;
+        int n = TuneRender(TUNES[who], &pcm);
+        if (n <= 0) return;
+        Wave w = { .frameCount = (unsigned)n, .sampleRate = TUNE_RATE, .sampleSize = 16, .channels = 1, .data = pcm };
+        tunes[who] = LoadSoundFromWave(w);
+        free(pcm);
+        tuneMade[who] = true;
+    }
+    PlaySound(tunes[who]);
+}
+
+static void CloseCard(void) {
+    if (card >= 0 && tuneMade[card]) StopSound(tunes[card]);
+    card = -1;
 }
 
 static void HandleInput(float dt) {
@@ -298,6 +391,14 @@ static void HandleInput(float dt) {
         G.player.moving = false;
         if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) GameEndIntro();
         if (IsKeyPressed(KEY_F) || IsKeyPressed(KEY_F11)) ToggleFull();
+        return;
+    }
+    if (card >= 0) {                       /* the game waits while a rhyme is up */
+        G.player.moving = false;
+        cardTime += dt;
+        bool key = false;
+        for (int k; (k = GetKeyPressed()) != 0; ) key = key || k != KEY_F3;
+        if (cardTime > 0.8f && (key || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) CloseCard();
         return;
     }
     if (confirmRestart) {                  /* the game is paused while the question is up */
@@ -491,6 +592,14 @@ static void Flood(void) {
 }
 
 static int SelfTest(void) {
+    GameInit(1);
+    for (int i = 0; i < NUM_QUESTS; i++) {
+        CHECK(RHYMES[i] && RHYMES[i][0], "%s has no rhyme", G.npcs[i].name);
+        int lines = 1;
+        for (const char *p = RHYMES[i]; *p; p++) lines += *p == '\n';
+        CHECK(lines <= 12, "%s's rhyme is too long for the card (%d lines)", G.npcs[i].name, lines);
+        CHECK(!TUNES[i] || TuneValid(TUNES[i]), "%s's tune does not read", G.npcs[i].name);
+    }
     for (unsigned seed = 1; seed <= 300; seed++) {
         GameInit(seed);
         CHECK(!GameBlocked(G.player.x, G.player.z, PLAYER_R), "start position blocked");
@@ -577,7 +686,7 @@ static int SelfTest(void) {
             t = GameFindTarget();
             CHECK(t.type == TARGET_NPC && t.index == i, "seed %u: %s not targetable", seed, G.npcs[i].name);
             GameAction();
-            CHECK(G.score == i + 1 && G.player.held == -1 && G.npcs[i].done, "seed %u: delivery %d failed", seed, i);
+            CHECK(G.score == i + 1 && G.player.held == -1 && G.npcs[i].done && G.rhyme == i, "seed %u: delivery %d failed", seed, i);
             CHECK(G.won == (i == NUM_QUESTS - 1), "win flag wrong after %d", i + 1);
         }
     }
@@ -617,6 +726,19 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--selftest") == 0) return SelfTest();
     /* --dump dir: write the generated scene's parts to text files, for checking against a reference */
     if (argc > 2 && strcmp(argv[1], "--dump") == 0) { SceneGenerate(argv[2]); return 0; }
+    /* --wav who out.wav: play a character's tune (0-17) into a file, or a tune written out as in rhymes.c */
+    if (argc > 3 && strcmp(argv[1], "--wav") == 0) {
+        char *end;
+        long who = strtol(argv[2], &end, 10);
+        const char *tune = *end == 0 && who >= 0 && who < NUM_QUESTS ? TUNES[who] : argv[2];
+        short *pcm;
+        int n = TuneRender(tune, &pcm);
+        if (n <= 0) { printf("that tune does not read\n"); return 1; }
+        Wave w = { .frameCount = (unsigned)n, .sampleRate = TUNE_RATE, .sampleSize = 16, .channels = 1, .data = pcm };
+        bool ok = ExportWave(w, argv[3]);
+        free(pcm);
+        return ok ? 0 : 1;
+    }
 
     /* --shot out.png x z yawDeg [elevation] [dist] [map|list|win]: render one frame to a file */
     bool shot = argc > 5 && strcmp(argv[1], "--shot") == 0;
@@ -654,6 +776,7 @@ int main(int argc, char **argv) {
         showList = strcmp(mode, "list") == 0;
         confirmRestart = strcmp(mode, "confirm") == 0;
         if (strcmp(mode, "talk") == 0) GameAction();
+        if (strncmp(mode, "rhyme", 5) == 0) { card = atoi(mode + 5); cardTime = 2; }   /* rhyme4: the Old Woman's rhyme card */
         if (strcmp(mode, "carry") == 0) { G.items[14].state = ITEM_HELD; G.player.held = 14; GameAction(); }
         GameUpdate(0.5f);
         if (strcmp(mode, "full") == 0) { ToggleFull(); for (int i = 0; i < 20; i++) RenderFrame(-1); }   /* picture of the fullscreen layout */
@@ -724,11 +847,13 @@ int main(int argc, char **argv) {
             frames = 0; since = GetTime();
         }
         HandleInput(dt);
-        if (!confirmRestart) GameUpdate(dt);
+        if (!confirmRestart && card < 0) GameUpdate(dt);
         if (G.honk) { PlaySound(honk); G.honk = false; }
+        if (G.rhyme >= 0) { OpenCard(G.rhyme); G.rhyme = -1; }
         RenderFrame(dt);
     }
     for (int i = 0; i < NUM_QUESTS; i++) UnloadRenderTexture(icons[i]);
+    for (int i = 0; i < NUM_QUESTS; i++) if (tuneMade[i]) UnloadSound(tunes[i]);
     UnloadSound(honk);
     CloseAudioDevice();
     RenderUnload();

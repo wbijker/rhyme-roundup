@@ -73,10 +73,18 @@ typedef struct {
     Goose goose;                        /* wanders the southern meadow */
     float intro;                        /* the opening flight: 0 at take-off .. 1 once it is over */
     bool honk;                          /* set when the player bumps into the goose; whoever plays the sound clears it */
+    int rhyme;                          /* set to a character on giving them back their thing (else -1); whoever shows the rhyme clears it */
 } Game;
 
 extern Game G;
 extern const char *ITEM_NAMES[NUM_QUESTS];
+
+/* ---------- rhymes.c: each character's verse and tune, and the music box that plays it ---------- */
+#define TUNE_RATE 22050
+extern const char *RHYMES[NUM_QUESTS];     /* lines split by \n, verses by a blank line */
+extern const char *TUNES[NUM_QUESTS];      /* the tune written out note by note, or NULL */
+bool TuneValid(const char *tune);
+int TuneRender(const char *tune, short **pcm);   /* mono 16-bit at TUNE_RATE: returns the sample count, or -1 */
 extern const float SPOTS[NUM_OUT_SPOTS][2];
 
 /* ---------- world.c: the lie of the land (pure maths, no drawing) ---------- */

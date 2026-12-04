@@ -149,6 +149,7 @@ void GameInit(unsigned seed) {
     memset(&G, 0, sizeof(G));
     memcpy(G.npcs, NPC_TABLE, sizeof(NPC_TABLE));
     G.inside = -1;
+    G.rhyme = -1;
 
     /* shuffle items over the hiding spots (outdoors, one in every building, one on the castle roof), each away from its owner */
     rngState = seed ? seed : 1;
@@ -293,6 +294,7 @@ void GameAction(void) {
             p->held = -1;
             n->done = true;
             n->bubble = BUBBLE_THANKS;
+            G.rhyme = t.index;                     /* and their rhyme is told */
             G.score++;
             if (G.score == NUM_QUESTS) G.won = true;
         } else {

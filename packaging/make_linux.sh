@@ -14,7 +14,7 @@ fi
 
 # ---- from here on we are inside the container ----
 RAYLIB=vendor/raylib/src
-SRC="src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c"
+SRC="src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c src/rhymes.c"
 RLFLAGS="-O2 -std=c99 -w -D_GNU_SOURCE -D_GLFW_X11 -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -fno-strict-aliasing -I$RAYLIB -I$RAYLIB/external/glfw/include"
 OBJ=dist/build/linux
 OUT=dist/linux

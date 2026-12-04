@@ -20,7 +20,11 @@ The map, layout, models and name are original; nothing is taken from any existin
     it, they take it and you score 1.
 - Q drops the carried item. Tab shows the map, I the item checklist.
 - 18 deliveries ends the game. R restarts with a new shuffle.
-- No music or rhyme text; characters communicate with pictures only.
+- Characters never speak; they ask with pictures. Giving one back their thing brings up a card
+  with their rhyme while its tune plays on a music box; the game waits until a key or click
+  puts the card away. The verses are traditional, the tunes the traditional ones as printed in
+  old nursery-rhyme song books, written out note by note in `src/rhymes.c` and played from
+  scratch (`./rhyme --wav 3 out.wav` writes one to a file to listen to).
 
 ## Characters and what they lost
 
@@ -103,6 +107,7 @@ reached through the gates.
   characters and items out of view are skipped, and the ones that never change shape
   are recorded once into a mesh instead of being rebuilt every frame.
 - `src/draw.c` — items and characters, drawn in immediate mode.
+- `src/rhymes.c` — each character's verse and tune, and the music box that plays the tunes.
 - `src/main.c` — window, camera, input, HUD, picture bubbles, map.
 
 ## Art

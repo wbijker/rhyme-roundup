@@ -9,7 +9,8 @@ all over the land. Walk around, find them, and bring each one back to its owner.
 - You can only carry one thing at a time; picking up another swaps them.
 - Nobody speaks. Walk up to a character and a picture bubble shows
   what they are missing.
-- Bring the right thing and you score a point. Return all 18 to finish.
+- Bring the right thing and you score a point, and the character's rhyme comes up
+  while its tune plays on a music box (any key carries on). Return all 18 to finish.
 - Every game shuffles the hiding places, so no two rounds are the same.
 - Every building can be entered: walk up to a door and it swings open, walk
   through and you are inside. Each room has a spot where a lost thing may be hiding. In the castle, stairs on
@@ -32,7 +33,7 @@ all over the land. Walk around, find them, and bring each one back to its owner.
 | mingw-w64 | the Windows build (`brew install mingw-w64`) |
 | Docker or Podman | the Linux build, compiled in an Ubuntu 20.04 container |
 
-There are no model, texture or sound files (the goose's honk is synthesised). Every building, character and item
+There are no model, texture or sound files (the goose's honk and the music-box tunes are synthesised). Every building, character and item
 is assembled in code from basic shapes. The world is Nursery Valley: a 7 x 5
 grid of "screens" (A1 to G5) joined into one walkable valley, with a castle
 and four walled homes in the middle, Banbury Cross at the centre, the shoe

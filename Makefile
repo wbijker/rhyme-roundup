@@ -1,6 +1,6 @@
 RAYLIB  := vendor/raylib/src
 CFLAGS  := -O2 -Wall -std=c99 -I$(RAYLIB)
-SRC     := src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c
+SRC     := src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c src/rhymes.c
 
 UNAME := $(shell uname)
 ifeq ($(UNAME),Darwin)

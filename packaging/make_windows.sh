@@ -8,7 +8,7 @@ CC=x86_64-w64-mingw32-gcc
 command -v $CC >/dev/null || { echo "error: $CC not found (brew install mingw-w64)" >&2; exit 1; }
 
 RAYLIB=vendor/raylib/src
-SRC="src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c"
+SRC="src/main.c src/game.c src/world.c src/scene.c src/render.c src/draw.c src/rhymes.c"
 RLFLAGS="-O2 -std=c99 -w -D_GNU_SOURCE -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -fno-strict-aliasing -I$RAYLIB -I$RAYLIB/external/glfw/include"
 OBJ=dist/build/windows
 OUT=dist/windows
